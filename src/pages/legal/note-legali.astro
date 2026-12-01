@@ -2,11 +2,10 @@
 import Base from '../../layouts/Base.astro';
 import Logo from '../../components/Logo.astro';
 import Prefs from '../../components/Prefs.astro';
-import { cfg } from '../../lib/config';
 
 const lang = Astro.locals.lang;
-// Riferimento operativo per le richieste sul portale: la casella parametrica MAIL_SENDER (wrangler.jsonc)
-const CONTACT = cfg().mailSender;
+// Titolare del trattamento e contatto per la protezione dei dati
+const DPO_EMAIL = 'data-protection.chromavis-spa@chromavis.com';
 const back = Astro.locals.auth?.kind === 'user' ? '/admin' : Astro.locals.auth?.kind === 'supplier' ? '/fornitore' : '/login';
 ---
 <Base title={lang === 'en' ? 'Legal notice and privacy' : 'Note legali e privacy'}>
@@ -36,7 +35,12 @@ const back = Astro.locals.auth?.kind === 'user' ? '/admin' : Astro.locals.auth?.
         <p>Qualification data and documents are kept for the duration of the supply relationship and afterwards for the period set by the company for similar documentation, in accordance with the applicable legal obligations.</p>
 
         <h2 id="diritti">Data subject rights</h2>
-        <p>Data subjects may request access, rectification, erasure or restriction of processing of their data, and may object to processing, by writing to the company data protection contacts. The data controller is Chromavis S.p.A. {CONTACT ? <>For matters concerning the portal only, the operational contact is <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</> : null}</p>
+        <p>Data subjects may request access, rectification, erasure or restriction of processing of their data, and may object to processing, by writing to the data controller at the address below.</p>
+        <address class="controller">
+          <strong>Owner and Data Controller</strong><br />
+          Chromavis S.p.A., Via Edwin P. Hubble 2 – 26010 Offanengo (CR), Italy<br />
+          Owner contact email: <a href={`mailto:${DPO_EMAIL}`}>{DPO_EMAIL}</a>
+        </address>
 
         <h2 id="sicurezza">Security</h2>
         <p>Suppliers access the portal with a one-time code sent to their registered email address; Chromavis staff use company authentication. Attached documents are not published: they can be downloaded only through the portal, by the supplier who uploaded them and by authorised Chromavis staff.</p>
@@ -65,7 +69,12 @@ const back = Astro.locals.auth?.kind === 'user' ? '/admin' : Astro.locals.auth?.
         <p>I dati e i documenti di omologazione sono conservati per la durata del rapporto di fornitura e successivamente per il tempo stabilito dall’azienda per la documentazione analoga, nel rispetto degli obblighi di legge applicabili.</p>
 
         <h2 id="diritti">Diritti dell’interessato</h2>
-        <p>È possibile chiedere accesso, rettifica, cancellazione o limitazione del trattamento dei propri dati, e opporsi al trattamento, scrivendo ai riferimenti aziendali indicati per la protezione dei dati. Titolare del trattamento è Chromavis S.p.A. {CONTACT ? <>Per le questioni relative al solo portale il riferimento operativo è <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</> : null}</p>
+        <p>È possibile chiedere accesso, rettifica, cancellazione o limitazione del trattamento dei propri dati, e opporsi al trattamento, scrivendo al titolare del trattamento ai recapiti indicati di seguito.</p>
+        <address class="controller">
+          <strong>Titolare del trattamento</strong><br />
+          Chromavis S.p.A., Via Edwin P. Hubble 2 – 26010 Offanengo (CR)<br />
+          E-mail di contatto del titolare: <a href={`mailto:${DPO_EMAIL}`}>{DPO_EMAIL}</a>
+        </address>
 
         <h2 id="sicurezza">Sicurezza</h2>
         <p>I fornitori accedono con un codice monouso inviato all’indirizzo e-mail registrato; il personale Chromavis con l’autenticazione aziendale. I documenti allegati non sono pubblicati: si possono scaricare solo attraverso il portale, dal fornitore che li ha caricati e dal personale Chromavis autorizzato.</p>
@@ -82,5 +91,6 @@ const back = Astro.locals.auth?.kind === 'user' ? '/admin' : Astro.locals.auth?.
   h1 { margin-bottom: 1.8rem; }
   h2 { font-size: 1.15rem; margin-top: 2rem; }
   p { line-height: 1.65; }
+  .controller { font-style: normal; line-height: 1.65; border-left: 3px solid var(--pigment); padding: .2rem 0 .2rem 1rem; margin: 0 0 1em; }
   .backlink { margin: 2.5rem 0 1.4rem; }
 </style>
