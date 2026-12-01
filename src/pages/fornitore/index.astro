@@ -75,14 +75,24 @@ const justSent = Astro.url.searchParams.has('inviato');
   </section>
 </Supplier>
 <style>
-  .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 3rem; align-items: start; margin-bottom: 2.5rem; }
-  .intro-text { max-width: 760px; }
-  .intro-img { margin: .4rem 0 0; border-radius: var(--radius-m); overflow: hidden; aspect-ratio: 4 / 3.4; }
+  /* Foto della sede sul lato destro, sfumata verso il testo: la parte iniziale passa sotto le scritte */
+  .intro { position: relative; margin-bottom: 2.5rem; min-height: 330px; }
+  .intro-text { position: relative; z-index: 1; max-width: 640px; }
+  .intro-img {
+    position: absolute; top: 0; right: 0; bottom: 0; width: min(64%, 760px); margin: 0;
+    border-radius: 0 var(--radius-m) var(--radius-m) 0; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 38%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 38%);
+  }
   .intro-img picture { display: block; height: 100%; }
-  .intro-img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 45% center; }
+  .intro-img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 40%; }
   @media (max-width: 900px) {
-    .intro { grid-template-columns: 1fr; gap: 1.6rem; }
-    .intro-img { order: -1; aspect-ratio: 21 / 9; margin: 0; }
+    .intro { min-height: 0; }
+    .intro-img {
+      position: static; width: 100%; aspect-ratio: 21 / 9; margin-bottom: 1.6rem; border-radius: var(--radius-m);
+      -webkit-mask-image: none; mask-image: none;
+    }
+    .intro { display: flex; flex-direction: column-reverse; }
   }
   .intro h1 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 400; margin-bottom: 1.2rem; }
   .lead { font-size: 1.1rem; }
