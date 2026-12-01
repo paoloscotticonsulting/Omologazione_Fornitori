@@ -1,0 +1,26 @@
+---
+import '@fontsource-variable/jost';
+import '../styles/global.css';
+import { t } from '../lib/i18n';
+interface Props { title?: string; lang?: 'it' | 'en' }
+const lang = Astro.props.lang ?? Astro.locals.lang;
+const title = Astro.props.title ? `${Astro.props.title} – ${t(lang, 'title')}` : t(lang, 'title');
+---
+<!doctype html>
+<html lang={lang} data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{title}</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script is:inline>
+      try { var th = localStorage.getItem('omf_theme'); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

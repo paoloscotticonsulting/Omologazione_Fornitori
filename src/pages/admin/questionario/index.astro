@@ -1,0 +1,103 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import { adminOrNull } from '../../../lib/admin';
+import { all, first, run } from '../../../lib/db';
+import { QUESTION_TYPES } from '../../../lib/questionnaire';
+import { parseConds, OPERATORS } from '../../../lib/conditions';
+import { questionsOfTop, renumber, topMap } from '../../../lib/qadmin';
+
+if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
+const tops = await all<any>('SELECT code, label_it FROM sections WHERE parent_code IS NULL ORDER BY sort');
+const sec = Astro.url.searchParams.get('sezione') || tops[0]?.code;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const code = String(fd.get('code') ?? '');
+  const action = String(fd.get('action') ?? '');
+  const q = await first<any>('SELECT * FROM questions WHERE code = ?', code);
+  if (q) {
+    const top = (await topMap()).get(q.section_code)!;
+    if (action === 'up' || action === 'down') {
+      const list = await questionsOfTop(top);
+      const i = list.findIndex((x) => x.code === code);
+      const j = action === 'up' ? i - 1 : i + 1;
+      if (j >= 0 && j < list.length) {
+        await run('UPDATE questions SET sort = ? WHERE id = ?', list[j].sort, list[i].id);
+        await run('UPDATE questions SET sort = ? WHERE id = ?', list[i].sort, list[j].id);
+        await renumber(top);
+      }
+    } else if (action === 'toggle') {
+      await run('UPDATE questions SET active = 1 - active, updated_at = CURRENT_TIMESTAMP WHERE id = ?', q.id);
+    }
+    return Astro.redirect(`/admin/questionario?sezione=${top}#${code}`);
+  }
+}
+
+const qs = sec ? await questionsOfTop(sec) : [];
+const subs = new Map((await all<any>('SELECT code, label_it FROM sections')).map((s) => [s.code, s.label_it]));
+const condText = (raw: string) => parseConds(raw).map((c) => `${c.q} ${OPERATORS[c.op]}${c.v ? ' ' + c.v : ''}`).join(' e ');
+const ok = Astro.url.searchParams.get('ok');
+---
+<Admin title="Questionario">
+  <div class="spread">
+    <h1>Questionario</h1>
+    <div class="row">
+      <a class="btn ghost" href="/admin/questionario/anteprima">Anteprima come fornitore</a>
+      <a class="btn" href={`/admin/questionario/nuova?sezione=${sec}`}>Nuova domanda</a>
+    </div>
+  </div>
+  <p class="notice">Le modifiche valgono per i fornitori invitati da adesso in poi: chi ha già ricevuto l’invito resta sulla versione del questionario con cui è stato invitato.</p>
+  {ok && <p class="notice ok" role="status">Domanda salvata.</p>}
+  <nav class="tabs" aria-label="Sezioni">
+    {tops.map((t) => <a href={`?sezione=${t.code}`} aria-current={t.code === sec ? 'page' : undefined}>{t.code}<small>{t.label_it}</small></a>)}
+  </nav>
+  <div class="scroll-x">
+    <table class="data qs">
+      <thead><tr><th>Ordine</th><th>Codice</th><th>Domanda</th><th>Tipo</th><th>Obbl.</th><th>IT</th><th>EN</th><th>Tipologia</th><th>Visibile se</th><th></th></tr></thead>
+      <tbody>
+        {qs.map((q, i) => (
+          <tr id={q.code} class:list={[{ off: !q.active }]}>
+            <td class="ord">
+              <form method="post" class="row">
+                <input type="hidden" name="code" value={q.code} />
+                <button class="btn ghost small" name="action" value="up" disabled={i === 0} aria-label="Sposta su">↑</button>
+                <button class="btn ghost small" name="action" value="down" disabled={i === qs.length - 1} aria-label="Sposta giù">↓</button>
+              </form>
+            </td>
+            <td>{q.code}{q.section_code !== sec && <small class="sub">{subs.get(q.section_code)}</small>}</td>
+            <td class="txt">
+              {q.group_label && <small class="grp">{q.group_label}</small>}
+              <a href={`/admin/questionario/${q.code}`}>{q.text_it.length > 140 ? q.text_it.slice(0, 137) + '…' : q.text_it}</a>
+              {!q.help_it && <small class="warn">Testo informativo mancante</small>}
+            </td>
+            <td>{QUESTION_TYPES[q.type] ?? q.type}</td>
+            <td>{q.required ? 'Sì' : ''}</td>
+            <td>{q.show_it ? '✓' : ''}</td>
+            <td>{q.show_en ? '✓' : ''}</td>
+            <td>{q.tags}</td>
+            <td class="cond">{condText(q.conditions)}</td>
+            <td>
+              <form method="post">
+                <input type="hidden" name="code" value={q.code} />
+                <button class="btn ghost small" name="action" value="toggle">{q.active ? 'Disattiva' : 'Riattiva'}</button>
+              </form>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+</Admin>
+<style>
+  .tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1rem 0 1.2rem; }
+  .tabs a { display: flex; flex-direction: column; text-decoration: none; padding: .45rem .8rem; border: 1px solid var(--line); border-radius: var(--radius-s); font-weight: 500; }
+  .tabs a small { color: var(--muted); font-weight: 400; font-size: .75rem; }
+  .tabs a[aria-current='page'] { border-color: var(--pigment); background: var(--surface); }
+  .qs td.txt { min-width: 320px; max-width: 520px; }
+  .qs td.cond { font-size: .84rem; color: var(--muted); max-width: 200px; }
+  .qs td.ord .row { flex-wrap: nowrap; gap: .25rem; }
+  .qs tr.off td { opacity: .45; }
+  .sub, .grp { display: block; color: var(--muted); font-size: .78rem; }
+  .grp { color: var(--pigment); }
+  .warn { display: block; color: var(--warn); font-size: .78rem; }
+</style>

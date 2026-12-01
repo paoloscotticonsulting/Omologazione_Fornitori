@@ -1,0 +1,86 @@
+---
+import Base from '../../layouts/Base.astro';
+import Logo from '../../components/Logo.astro';
+import Prefs from '../../components/Prefs.astro';
+import { cfg } from '../../lib/config';
+
+const lang = Astro.locals.lang;
+// Riferimento operativo per le richieste sul portale: la casella parametrica MAIL_SENDER (wrangler.jsonc)
+const CONTACT = cfg().mailSender;
+const back = Astro.locals.auth?.kind === 'user' ? '/admin' : Astro.locals.auth?.kind === 'supplier' ? '/fornitore' : '/login';
+---
+<Base title={lang === 'en' ? 'Legal notice and privacy' : 'Note legali e privacy'}>
+  <main class="legal">
+    <a href={back} class="home"><Logo height={24} /></a>
+    {lang === 'en' ? (
+      <article>
+        <p class="kicker">Information notice</p>
+        <h1>Legal notice and privacy</h1>
+
+        <h2 id="ambito">Scope of use</h2>
+        <p>Omologazione fornitori is the portal Chromavis S.p.A. uses to qualify its suppliers: it collects company information, questionnaire answers and the documents needed for assessment. Access is restricted to suppliers invited by Chromavis S.p.A., using the email addresses registered by the purchasing department, and to expressly authorised Chromavis S.p.A. personnel. Any other use is not permitted, as is disclosing to third parties the information and documents viewed on the portal.</p>
+
+        <h2 id="cookie">Cookies</h2>
+        <p>The site uses only technical cookies, needed to keep the sign-in session active and to remember the chosen language. There are no profiling, statistics or third-party cookies, and no tracking takes place. For this reason no consent request is shown: cookies strictly necessary for the service do not require it.</p>
+        <p>The cookies used are: the session cookie, which keeps the user’s identity for the duration of the session and is deleted when signing out or at the latest after 8 hours; a temporary cookie used only during Microsoft sign-in by Chromavis staff, which lasts a few minutes; and the cookie that remembers the chosen language, kept for 12 months. The light or dark theme preference is stored only in the browser and is never sent to the portal.</p>
+
+        <h2 id="privacy">Data processed</h2>
+        <p>For suppliers, the portal records the access email addresses, the company details and the answers given in the questionnaire, including bank details, the names, email addresses and phone numbers of contact persons, the beneficial owner and the attached documents with their expiry dates. Access dates are also recorded. One-time codes are stored only in encrypted form and deleted after seven days.</p>
+        <p>For Chromavis staff, the portal records name, email address and last access. A log of the status changes of each qualification is kept, showing who did what and when, so that every decision can be traced.</p>
+        <p>No special categories of personal data are requested or processed. The questionnaire concerns the company: free text fields are meant for information about the company and its processes, and it is advisable not to enter unnecessary personal information in them.</p>
+
+        <h2 id="finalita">Purposes and recipients</h2>
+        <p>The data are used solely to assess and qualify suppliers, to manage the supplier master data and to fulfil the related regulatory obligations, as well as for the resulting communications. They are visible to the purchasing department and to the Chromavis departments involved in the assessment, such as quality, regulatory, health safety and environment, sustainability, legal and administration. Service emails are sent from the company mailbox and pass through the Microsoft 365 infrastructure already in use; attached documents are stored in the company SharePoint, also on Microsoft 365. The portal is hosted on the Cloudflare infrastructure.</p>
+
+        <h2 id="conservazione">Retention</h2>
+        <p>Qualification data and documents are kept for the duration of the supply relationship and afterwards for the period set by the company for similar documentation, in accordance with the applicable legal obligations.</p>
+
+        <h2 id="diritti">Data subject rights</h2>
+        <p>Data subjects may request access, rectification, erasure or restriction of processing of their data, and may object to processing, by writing to the company data protection contacts. The data controller is Chromavis S.p.A. {CONTACT ? <>For matters concerning the portal only, the operational contact is <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</> : null}</p>
+
+        <h2 id="sicurezza">Security</h2>
+        <p>Suppliers access the portal with a one-time code sent to their registered email address; Chromavis staff use company authentication. Attached documents are not published: they can be downloaded only through the portal, by the supplier who uploaded them and by authorised Chromavis staff.</p>
+      </article>
+    ) : (
+      <article>
+        <p class="kicker">Informativa</p>
+        <h1>Note legali e privacy</h1>
+
+        <h2 id="ambito">Ambito di utilizzo</h2>
+        <p>Omologazione fornitori è il portale con cui Chromavis S.p.A. qualifica i propri fornitori: raccoglie i dati aziendali, le risposte al questionario e i documenti necessari alla valutazione. L’accesso è riservato ai fornitori invitati da Chromavis S.p.A., tramite gli indirizzi e-mail registrati dall’ufficio acquisti, e al personale di Chromavis S.p.A. espressamente autorizzato. Qualunque altro utilizzo non è autorizzato, così come la diffusione a terzi delle informazioni e dei documenti consultati sul portale.</p>
+
+        <h2 id="cookie">Cookie</h2>
+        <p>Il sito utilizza esclusivamente cookie tecnici, necessari a mantenere la sessione di accesso e a ricordare la lingua scelta. Non sono presenti cookie di profilazione, di statistica o di terze parti, e non viene svolta alcuna attività di tracciamento. Per questa ragione non compare alcuna richiesta di consenso: i cookie strettamente necessari al funzionamento del servizio non la richiedono.</p>
+        <p>I cookie utilizzati sono quello di sessione, che conserva l’identità dell’utente per la durata della sessione e si cancella uscendo dal portale o al più tardi dopo 8 ore; un cookie temporaneo usato solo durante l’accesso Microsoft del personale Chromavis, che dura pochi minuti; e quello che ricorda la lingua scelta, conservato per 12 mesi. La preferenza per il tema chiaro o scuro è salvata solo nel browser e non viene inviata al portale.</p>
+
+        <h2 id="privacy">Dati trattati</h2>
+        <p>Per i fornitori il portale registra gli indirizzi e-mail di accesso, i dati anagrafici dell’azienda e le risposte fornite nel questionario, comprese le coordinate bancarie, i nominativi, gli indirizzi e-mail e i numeri di telefono dei referenti, il titolare effettivo e i documenti allegati con le relative scadenze. Vengono inoltre registrate le date di accesso. I codici di accesso monouso sono conservati solo in forma cifrata e cancellati dopo sette giorni.</p>
+        <p>Per il personale Chromavis il portale registra nome, indirizzo e-mail e ultimo accesso. Viene conservato un registro dei cambi di stato di ogni omologazione, con l’indicazione di chi li ha eseguiti e quando, per poter ricostruire chi ha deciso cosa.</p>
+        <p>Non vengono richiesti né trattati dati particolari. Il questionario riguarda l’azienda: i campi di testo libero sono destinati a informazioni sull’azienda e sui suoi processi, ed è opportuno non inserirvi informazioni personali non necessarie.</p>
+
+        <h2 id="finalita">Finalità e destinatari</h2>
+        <p>I dati sono utilizzati unicamente per valutare e qualificare i fornitori, gestirne l’anagrafica e adempiere agli obblighi normativi collegati, e per le comunicazioni che ne derivano. Sono visibili all’ufficio acquisti e alle funzioni Chromavis coinvolte nella valutazione, come qualità, regolatorio, salute sicurezza e ambiente, sostenibilità, legale e amministrazione. Le e-mail di servizio partono dalla casella aziendale e transitano sull’infrastruttura Microsoft 365 già in uso; i documenti allegati sono archiviati nello SharePoint aziendale, anch’esso su Microsoft 365. Il portale è ospitato sull’infrastruttura Cloudflare.</p>
+
+        <h2 id="conservazione">Conservazione</h2>
+        <p>I dati e i documenti di omologazione sono conservati per la durata del rapporto di fornitura e successivamente per il tempo stabilito dall’azienda per la documentazione analoga, nel rispetto degli obblighi di legge applicabili.</p>
+
+        <h2 id="diritti">Diritti dell’interessato</h2>
+        <p>È possibile chiedere accesso, rettifica, cancellazione o limitazione del trattamento dei propri dati, e opporsi al trattamento, scrivendo ai riferimenti aziendali indicati per la protezione dei dati. Titolare del trattamento è Chromavis S.p.A. {CONTACT ? <>Per le questioni relative al solo portale il riferimento operativo è <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.</> : null}</p>
+
+        <h2 id="sicurezza">Sicurezza</h2>
+        <p>I fornitori accedono con un codice monouso inviato all’indirizzo e-mail registrato; il personale Chromavis con l’autenticazione aziendale. I documenti allegati non sono pubblicati: si possono scaricare solo attraverso il portale, dal fornitore che li ha caricati e dal personale Chromavis autorizzato.</p>
+      </article>
+    )}
+    <p class="backlink"><a href={back}>{lang === 'en' ? 'Back' : 'Indietro'}</a></p>
+    <Prefs />
+  </main>
+</Base>
+<style>
+  .legal { max-width: 720px; margin: 0 auto; padding: 3rem 1.2rem 4rem; }
+  .home { display: inline-block; margin-bottom: 2.5rem; }
+  .kicker { color: var(--muted); margin: 0 0 .3rem; }
+  h1 { margin-bottom: 1.8rem; }
+  h2 { font-size: 1.15rem; margin-top: 2rem; }
+  p { line-height: 1.65; }
+  .backlink { margin: 2.5rem 0 1.4rem; }
+</style>

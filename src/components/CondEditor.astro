@@ -1,0 +1,25 @@
+---
+import { OPERATORS, type Cond } from '../lib/conditions';
+interface Props { conds: Cond[]; questions: { code: string; label: string }[]; prefix?: string; rows?: number }
+const { conds, questions, prefix = 'c', rows = 3 } = Astro.props;
+const list = Array.from({ length: Math.max(rows, conds.length) }, (_, i) => conds[i] ?? { q: '', op: 'eq', v: '' });
+---
+<div class="conds">
+  {list.map((c, i) => (
+    <div class="crow">
+      <select name={`${prefix}_q`} aria-label={`Condizione ${i + 1}: domanda`}>
+        <option value="">{i === 0 ? 'Sempre visibile' : '—'}</option>
+        {questions.map((q) => <option value={q.code} selected={q.code === c.q}>{q.code} {q.label}</option>)}
+      </select>
+      <select name={`${prefix}_op`} aria-label={`Condizione ${i + 1}: operatore`}>
+        {Object.entries(OPERATORS).map(([k, v]) => <option value={k} selected={k === c.op}>{v}</option>)}
+      </select>
+      <input type="text" name={`${prefix}_v`} value={c.v ?? ''} placeholder="SI" aria-label={`Condizione ${i + 1}: valore`} />
+    </div>
+  ))}
+  <p class="hint">Le condizioni valgono tutte insieme. Per le domande Sì/No usa i valori SI e NO.</p>
+</div>
+<style>
+  .crow { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 120px; gap: .5rem; margin-bottom: .5rem; }
+  @media (max-width: 700px) { .crow { grid-template-columns: 1fr; } }
+</style>

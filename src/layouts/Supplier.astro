@@ -1,0 +1,28 @@
+---
+import Base from './Base.astro';
+import Logo from '../components/Logo.astro';
+import Prefs from '../components/Prefs.astro';
+import { t } from '../lib/i18n';
+interface Props { title?: string; company: string }
+const lang = Astro.locals.lang;
+---
+<Base title={Astro.props.title}>
+  <header class="topbar">
+    <a href="/fornitore" class="brand"><Logo height={22} /><span>{t(lang, 'title')}</span></a>
+    <div class="right">
+      <span class="company">{Astro.props.company}</span>
+      <Prefs />
+      <form method="post" action="/logout"><button class="btn ghost small" type="submit">{t(lang, 'logout')}</button></form>
+    </div>
+  </header>
+  <main class="wrap"><slot /></main>
+</Base>
+<style>
+  .topbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem clamp(1rem, 4vw, 2.5rem); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 1rem; text-decoration: none; }
+  .brand span { font-weight: 500; letter-spacing: .2em; font-size: .85rem; padding-left: 1rem; border-left: 1px solid var(--line); }
+  .right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+  .company { color: var(--muted); font-size: .92rem; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 2.2rem clamp(1rem, 4vw, 2.5rem) 5rem; }
+  @media (max-width: 640px) { .brand span { display: none; } }
+</style>

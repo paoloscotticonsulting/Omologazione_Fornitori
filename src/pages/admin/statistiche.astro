@@ -1,0 +1,101 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { all, first } from '../../lib/db';
+import { STATUSES, statusLabel } from '../../lib/status';
+import { fmtDate } from '../../lib/admin';
+
+if (Astro.locals.auth?.kind !== 'user') return Astro.redirect('/login');
+
+const byStatus = new Map((await all<any>('SELECT status, COUNT(*) n FROM suppliers GROUP BY status')).map((r) => [r.status, r.n]));
+const total = [...byStatus.values()].reduce((a, b) => a + b, 0);
+const byType = await all<any>(`SELECT COALESCE(t.label, 'Senza tipologia') label, COUNT(*) n FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id GROUP BY 1 ORDER BY n DESC`);
+const byLang = await all<any>(`SELECT lang label, COUNT(*) n FROM suppliers GROUP BY lang`);
+const coded = await first<any>('SELECT SUM(coded) c, COUNT(*) n FROM suppliers');
+const times = await first<any>(
+  `SELECT AVG(julianday(submitted_at) - julianday(invited_at)) fill, COUNT(submitted_at) nsub,
+          AVG(CASE WHEN closed_at IS NOT NULL THEN julianday(closed_at) - julianday(submitted_at) END) review
+   FROM suppliers WHERE invited_at IS NOT NULL`);
+const monthly = await all<any>(
+  `SELECT strftime('%Y-%m', invited_at) m, COUNT(*) n FROM suppliers WHERE invited_at >= date('now','-12 months') GROUP BY m ORDER BY m`);
+const bySection = await all<any>(
+  `SELECT value code, COUNT(*) n FROM suppliers, json_each('["' || REPLACE(sections, ',', '","') || '"]') WHERE sections <> '' GROUP BY value`);
+const expiring = await all<any>(
+  `SELECT f.id, f.name, f.expiry_date, f.question_code, s.id sid, s.name sname FROM files f JOIN suppliers s ON s.id = f.supplier_id
+   WHERE f.deleted = 0 AND f.expiry_date IS NOT NULL AND f.expiry_date <= date('now','+90 days') ORDER BY f.expiry_date LIMIT 200`);
+const today = new Date().toISOString().slice(0, 10);
+const avgProgress = await first<any>(`SELECT AVG(progress) p FROM suppliers WHERE status IN ('invitato','in_compilazione','integrazione')`);
+const max = (arr: any[]) => Math.max(1, ...arr.map((x) => x.n));
+const days = (v: number | null) => (v == null ? '—' : `${Math.round(v)} gg`);
+---
+<Admin title="Statistiche">
+  <h1>Statistiche</h1>
+  <div class="kpis">
+    <div><span class="n">{total}</span><span>Fornitori nel portale</span></div>
+    <div><span class="n">{byStatus.get('approvato') ?? 0}</span><span>Omologazioni approvate</span></div>
+    <div><span class="n">{(byStatus.get('inviato') ?? 0) + (byStatus.get('in_revisione') ?? 0)}</span><span>Da valutare</span></div>
+    <div><span class="n">{days(times?.fill)}</span><span>Tempo medio di compilazione, dall’invito all’invio</span></div>
+    <div><span class="n">{days(times?.review)}</span><span>Tempo medio di valutazione, dall’invio alla chiusura</span></div>
+    <div><span class="n">{Math.round(avgProgress?.p ?? 0)}%</span><span>Completamento medio dei questionari aperti</span></div>
+  </div>
+
+  <div class="grid">
+    <section class="panel">
+      <h2>Per stato</h2>
+      {STATUSES.map((s) => { const n = byStatus.get(s) ?? 0; return (
+        <div class="hb"><span>{statusLabel(s)}</span><div class="track"><span class={`st-${s}`} style={`width:${(n / Math.max(1, total)) * 100}%`}></span></div><b>{n}</b></div>
+      ); })}
+    </section>
+    <section class="panel">
+      <h2>Per tipologia</h2>
+      {byType.length ? byType.map((r) => <div class="hb"><span>{r.label}</span><div class="track"><span style={`width:${(r.n / max(byType)) * 100}%`}></span></div><b>{r.n}</b></div>)
+        : <p class="muted">Nessun dato.</p>}
+      <h2 class="mt">Codifica e lingua</h2>
+      <div class="hb"><span>Codificati</span><div class="track"><span style={`width:${((coded?.c ?? 0) / Math.max(1, coded?.n ?? 0)) * 100}%`}></span></div><b>{coded?.c ?? 0}</b></div>
+      <div class="hb"><span>Non codificati</span><div class="track"><span style={`width:${(((coded?.n ?? 0) - (coded?.c ?? 0)) / Math.max(1, coded?.n ?? 0)) * 100}%`}></span></div><b>{(coded?.n ?? 0) - (coded?.c ?? 0)}</b></div>
+      {byLang.map((r) => <div class="hb"><span>Lingua {r.label.toUpperCase()}</span><div class="track"><span style={`width:${(r.n / Math.max(1, total)) * 100}%`}></span></div><b>{r.n}</b></div>)}
+    </section>
+    <section class="panel">
+      <h2>Inviti negli ultimi 12 mesi</h2>
+      {monthly.length ? (
+        <div class="cols" role="img" aria-label="Inviti per mese">
+          {monthly.map((m) => <div class="col"><b>{m.n}</b><span class="vb" style={`height:${(m.n / max(monthly)) * 100}%`}></span><small>{m.m.slice(5)}/{m.m.slice(2, 4)}</small></div>)}
+        </div>
+      ) : <p class="muted">Nessun invito negli ultimi 12 mesi.</p>}
+    </section>
+    <section class="panel">
+      <h2>Sezioni assegnate</h2>
+      {bySection.map((r) => <div class="hb"><span>{r.code}</span><div class="track"><span style={`width:${(r.n / max(bySection)) * 100}%`}></span></div><b>{r.n}</b></div>)}
+    </section>
+  </div>
+
+  <section class="panel">
+    <h2>Documenti scaduti o in scadenza entro 90 giorni</h2>
+    {expiring.length === 0 ? <p class="muted">Nessun documento in scadenza.</p> : (
+      <div class="scroll-x"><table class="data">
+        <thead><tr><th>Scadenza</th><th>Fornitore</th><th>Domanda</th><th>Documento</th></tr></thead>
+        <tbody>{expiring.map((f) => (
+          <tr><td class={f.expiry_date < today ? 'bad' : ''}>{fmtDate(f.expiry_date)}{f.expiry_date < today ? ' (scaduto)' : ''}</td>
+          <td><a href={`/admin/fornitori/${f.sid}`}>{f.sname}</a></td><td>{f.question_code}</td><td><a href={`/api/file/${f.id}`}>{f.name}</a></td></tr>
+        ))}</tbody>
+      </table></div>
+    )}
+  </section>
+</Admin>
+<style>
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1rem; margin: 1rem 0 1.6rem; }
+  .kpis div { border-top: 2px solid var(--pigment); padding-top: .7rem; display: flex; flex-direction: column; gap: .2rem; }
+  .kpis .n { font-size: 2rem; font-weight: 300; line-height: 1.1; }
+  .kpis span:last-child { color: var(--muted); font-size: .88rem; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 1.4rem; }
+  .hb { display: grid; grid-template-columns: 150px 1fr 40px; gap: .8rem; align-items: center; font-size: .9rem; padding: .25rem 0; }
+  .hb b { font-weight: 500; text-align: right; }
+  .track { height: 10px; background: var(--surface-2); border-radius: 5px; overflow: hidden; }
+  .track span { display: block; height: 100%; background: var(--pigment); }
+  .track span[class^='st-'] { background: currentColor; }
+  .mt { margin-top: 1.6rem; }
+  .cols { display: flex; align-items: flex-end; gap: .5rem; height: 180px; padding-top: 1rem; }
+  .col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: .25rem; font-size: .8rem; }
+  .vb { width: 100%; max-width: 34px; background: var(--pigment); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .col small { color: var(--muted); }
+  td.bad { color: var(--bad); }
+</style>

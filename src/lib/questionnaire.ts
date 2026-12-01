@@ -1,0 +1,237 @@
+import { all, first, run } from './db';
+import { sha256 } from './crypto';
+import { evalConds, parseConds, type Cond } from './conditions';
+
+export type Lang = 'it' | 'en';
+
+export const QUESTION_TYPES: Record<string, string> = {
+  text: 'Testo breve', textarea: 'Testo lungo', email: 'E-mail', number: 'Numero', date: 'Data',
+  yesno: 'Sì / No', select: 'Elenco valori', contacts: 'Tabella contatti', fields: 'Campi multipli',
+  file: 'Allegato', acknowledge: 'Presa visione documento',
+};
+
+export interface Section {
+  code: string; parent_code: string | null; label_it: string; label_en: string | null; sort: number; conditions: Cond[];
+}
+export interface Question {
+  code: string; section_code: string; group_label: string | null; sort: number; type: string;
+  text_it: string; text_en: string | null; help_it: string | null; help_en: string | null;
+  options: any; default_value: string | null; required: number; show_it: number; show_en: number;
+  tags: string[]; conditions: Cond[]; requires_expiry: number;
+}
+export interface Snapshot { sections: Section[]; questions: Question[] }
+export interface FileRow { id: number; question_code: string; name: string; size: number; expiry_date: string | null; uploaded_at: string; sp_web_url: string | null }
+
+const splitTags = (s: string | null | undefined) => (s ?? '').split(',').map((t) => t.trim().toUpperCase()).filter(Boolean);
+
+export function parseOptions(raw: unknown) {
+  if (!raw) return {};
+  try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch { return {}; }
+}
+
+/** Questionario "vivo" (quello modificabile in admin) */
+export async function loadLive(includeInactive = false): Promise<Snapshot> {
+  const sections = await all<any>('SELECT * FROM sections WHERE active = 1 ORDER BY sort');
+  const questions = await all<any>(
+    `SELECT * FROM questions ${includeInactive ? '' : 'WHERE active = 1'} ORDER BY section_code, sort`);
+  return {
+    sections: sections.map((s) => ({
+      code: s.code, parent_code: s.parent_code, label_it: s.label_it, label_en: s.label_en, sort: s.sort,
+      conditions: parseConds(s.conditions),
+    })),
+    questions: questions.map((q) => ({
+      code: q.code, section_code: q.section_code, group_label: q.group_label, sort: q.sort, type: q.type,
+      text_it: q.text_it, text_en: q.text_en, help_it: q.help_it, help_en: q.help_en,
+      options: parseOptions(q.options), default_value: q.default_value, required: q.required,
+      show_it: q.show_it, show_en: q.show_en, tags: splitTags(q.tags), conditions: parseConds(q.conditions),
+      requires_expiry: q.requires_expiry,
+    })),
+  };
+}
+
+/** Salva (o riusa) la fotografia del questionario corrente e ne restituisce l'id */
+export async function createSnapshot(): Promise<number> {
+  const content = JSON.stringify(await loadLive());
+  const hash = await sha256(content);
+  const ex = await first<{ id: number }>('SELECT id FROM snapshots WHERE hash = ?', hash);
+  if (ex) return ex.id;
+  const r = await run('INSERT INTO snapshots (hash, content) VALUES (?, ?)', hash, content);
+  return Number(r.meta.last_row_id);
+}
+
+const snapCache = new Map<number, Snapshot>();
+export async function loadSnapshot(id: number | null): Promise<Snapshot> {
+  if (!id) return loadLive();
+  if (snapCache.has(id)) return snapCache.get(id)!;
+  const row = await first<{ content: string }>('SELECT content FROM snapshots WHERE id = ?', id);
+  const snap = row ? (JSON.parse(row.content) as Snapshot) : await loadLive();
+  snapCache.set(id, snap);
+  return snap;
+}
+
+export function topSection(code: string, snap: Snapshot): Section | undefined {
+  let s = snap.sections.find((x) => x.code === code);
+  while (s?.parent_code) s = snap.sections.find((x) => x.code === s!.parent_code);
+  return s;
+}
+
+export interface Item { q: Question; section: Section; top: Section }
+export interface Filter { sections: string[] | null; lang: Lang; tags: string[] | null }
+
+/** Domande pertinenti per un fornitore (sezioni assegnate, lingua, tipologia), in ordine di compilazione */
+export function itemsFor(snap: Snapshot, f: Filter): Item[] {
+  const items: Item[] = [];
+  for (const q of snap.questions) {
+    const section = snap.sections.find((s) => s.code === q.section_code);
+    const top = topSection(q.section_code, snap);
+    if (!section || !top) continue;
+    if (f.sections && !f.sections.includes(top.code)) continue;
+    if (f.lang === 'it' ? !q.show_it : !q.show_en) continue;
+    if (f.tags && q.tags.length && !q.tags.some((t) => f.tags!.includes(t))) continue;
+    items.push({ q, section, top });
+  }
+  return items.sort((a, b) => a.top.sort - b.top.sort || a.q.sort - b.q.sort);
+}
+
+// ------------------------------------------------------------------ valori
+
+export function parseJson<T>(v: string | undefined, d: T): T {
+  if (!v) return d;
+  try { return JSON.parse(v) as T; } catch { return d; }
+}
+
+export function isAnswered(q: Question, value: string | undefined, files: FileRow[] = []): boolean {
+  const v = (value ?? '').trim();
+  switch (q.type) {
+    case 'file': return files.length > 0;
+    case 'acknowledge': return v === '1';
+    case 'contacts': {
+      const rows = parseJson<any[]>(v, []);
+      const roles: { label: string; required: boolean }[] = q.options?.roles ?? [];
+      const filled = (r: any) => r && r.nome?.trim() && r.cognome?.trim() && r.email?.trim();
+      const req = roles.filter((r) => r.required);
+      if (req.length) return req.every((role) => filled(rows.find((r) => r?.role === role.label)));
+      return rows.some(filled);
+    }
+    case 'fields': {
+      const obj = parseJson<Record<string, string>>(v, {});
+      const fields: string[] = q.options?.fields ?? [];
+      return fields.length > 0 && fields.every((f) => String(obj[f] ?? '').trim() !== '');
+    }
+    default: return v !== '';
+  }
+}
+
+/** Valore usato dalle condizioni: per le domande composte basta sapere se sono compilate */
+export function condValue(q: Question, value: string | undefined, files: FileRow[] = []): string {
+  if (['file', 'contacts', 'fields', 'acknowledge'].includes(q.type)) return isAnswered(q, value, files) ? '1' : '';
+  return (value ?? '').trim();
+}
+
+export function computeVisible(items: Item[], answers: Map<string, string>, files: Map<string, FileRow[]>): Set<string> {
+  const visible = new Set<string>();
+  const byCode = new Map(items.map((i) => [i.q.code, i.q]));
+  const getVal = (code: string) => {
+    const q = byCode.get(code);
+    if (!q || !visible.has(code)) return '';
+    return condValue(q, answers.get(code), files.get(code));
+  };
+  for (const { q, section } of items) {
+    if (section.parent_code && !evalConds(section.conditions, getVal)) continue;
+    if (!evalConds(q.conditions, getVal)) continue;
+    visible.add(q.code);
+  }
+  return visible;
+}
+
+export interface Missing { code: string; section: string; text: string; reason: 'required' | 'pattern' }
+
+export function validate(items: Item[], visible: Set<string>, answers: Map<string, string>, files: Map<string, FileRow[]>, lang: Lang): Missing[] {
+  const out: Missing[] = [];
+  for (const { q, top } of items) {
+    if (!visible.has(q.code)) continue;
+    const v = answers.get(q.code);
+    const base = { code: q.code, section: top.code, text: qText(q, lang) };
+    if (q.required && !isAnswered(q, v, files.get(q.code))) { out.push({ ...base, reason: 'required' }); continue; }
+    if (q.options?.pattern && v?.trim()) {
+      try { if (!new RegExp(q.options.pattern).test(v.trim())) out.push({ ...base, reason: 'pattern' }); } catch { /* regex non valida */ }
+    }
+  }
+  return out;
+}
+
+export function progressOf(items: Item[], visible: Set<string>, answers: Map<string, string>, files: Map<string, FileRow[]>) {
+  let tot = 0, ok = 0;
+  for (const { q } of items) {
+    if (!visible.has(q.code) || !q.required) continue;
+    tot++;
+    if (isAnswered(q, answers.get(q.code), files.get(q.code))) ok++;
+  }
+  return tot ? Math.round((ok / tot) * 100) : 100;
+}
+
+export const qText = (q: Question, lang: Lang) => (lang === 'en' && q.text_en ? q.text_en : q.text_it);
+export const qHelp = (q: Question, lang: Lang) => (lang === 'en' && q.help_en ? q.help_en : q.help_it) ?? '';
+export const sLabel = (s: Section, lang: Lang) => (lang === 'en' && s.label_en ? s.label_en : s.label_it);
+
+// ------------------------------------------------------------------ contesto fornitore
+
+export async function supplierTags(typeId: number | null): Promise<string[]> {
+  if (!typeId) return [];
+  const t = await first<{ tags: string }>('SELECT tags FROM supplier_types WHERE id = ?', typeId);
+  return splitTags(t?.tags);
+}
+
+export async function loadSupplierContext(supplierId: number) {
+  const supplier = await first<any>('SELECT * FROM suppliers WHERE id = ?', supplierId);
+  if (!supplier) return null;
+  const snap = await loadSnapshot(supplier.snapshot_id);
+  const lang: Lang = supplier.lang === 'en' ? 'en' : 'it';
+  const items = itemsFor(snap, {
+    sections: splitTags(supplier.sections), lang, tags: await supplierTags(supplier.type_id),
+  });
+  const answers = new Map<string, string>();
+  for (const a of await all<any>('SELECT question_code, value FROM answers WHERE supplier_id = ?', supplierId)) {
+    answers.set(a.question_code, a.value ?? '');
+  }
+  // Il valore precompilato (es. condizioni di pagamento) vale come risposta finché il fornitore non lo cambia
+  for (const it of items) if (it.q.default_value && !answers.has(it.q.code)) answers.set(it.q.code, it.q.default_value);
+  const files = new Map<string, FileRow[]>();
+  for (const f of await all<FileRow>(
+    'SELECT id, question_code, name, size, expiry_date, uploaded_at, sp_web_url FROM files WHERE supplier_id = ? AND deleted = 0 ORDER BY uploaded_at',
+    supplierId)) {
+    if (!files.has(f.question_code)) files.set(f.question_code, []);
+    files.get(f.question_code)!.push(f);
+  }
+  const visible = computeVisible(items, answers, files);
+  return { supplier, snap, lang, items, answers, files, visible };
+}
+
+export async function refreshProgress(supplierId: number) {
+  const ctx = await loadSupplierContext(supplierId);
+  if (!ctx) return 0;
+  const p = progressOf(ctx.items, ctx.visible, ctx.answers, ctx.files);
+  await run('UPDATE suppliers SET progress = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', p, supplierId);
+  return p;
+}
+
+/** Testo leggibile di una risposta (per riepilogo ed export) */
+export function displayValue(q: Question, value: string | undefined, lang: Lang = 'it'): string {
+  const v = (value ?? '').trim();
+  if (!v) return '';
+  switch (q.type) {
+    case 'yesno': return v === 'SI' ? (lang === 'en' ? 'Yes' : 'Sì') : v === 'NO' ? 'No' : v;
+    case 'acknowledge': return v === '1' ? (lang === 'en' ? 'Acknowledged' : 'Presa visione confermata') : '';
+    case 'contacts':
+      return parseJson<any[]>(v, [])
+        .filter((r) => r && (r.nome || r.cognome || r.email || r.telefono))
+        .map((r) => `${r.role}: ${[r.nome, r.cognome].filter(Boolean).join(' ')} ${r.email ?? ''} ${r.telefono ?? ''}`.replace(/\s+/g, ' ').trim())
+        .join('\n');
+    case 'fields': {
+      const o = parseJson<Record<string, string>>(v, {});
+      return (q.options?.fields ?? []).map((f: string) => `${f}: ${o[f] ?? ''}`).join('; ');
+    }
+    case 'date': return v.split('-').reverse().join('/');
+    default: return v;
+  }
+}

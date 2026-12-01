@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "omologazione-fornitori",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "omologazione",
+      "database_id": "DA-COMPILARE-dopo-wrangler-d1-create",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    // Casella di servizio Microsoft 365 da cui partono OTP e inviti
+    "MAIL_SENDER": "noreply.analytics@chromavis.com",
+    // App registration Entra ID (login personale Chromavis + Graph per mail e SharePoint)
+    "ENTRA_TENANT_ID": "",
+    "ENTRA_CLIENT_ID": "",
+    // SharePoint: ID del sito (Graph) e, facoltativo, ID della raccolta documenti
+    "SP_SITE_ID": "",
+    "SP_DRIVE_ID": "",
+    "SP_BASE_FOLDER": "Omologazione Fornitori",
+    // Parametri di accesso
+    "OTP_TTL_MIN": "10",
+    "OTP_MAX_ATTEMPTS": "5",
+    "SESSION_HOURS": "8",
+    "MAX_UPLOAD_MB": "20",
+    // "1" = in sviluppo le mail vengono scritte nel log invece di essere inviate
+    "DEV_MAIL_LOG": "0"
+  }
+  // Segreti (wrangler secret put): ENTRA_CLIENT_SECRET
+}

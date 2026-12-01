@@ -1,0 +1,457 @@
+---
+import type { Item, FileRow, Lang } from '../lib/questionnaire';
+import { qText, qHelp, sLabel, parseJson } from '../lib/questionnaire';
+import { dictFor } from '../lib/i18n';
+
+interface Props {
+  items: Item[];
+  answers: Map<string, string>;
+  files: Map<string, FileRow[]>;
+  qLang: Lang;              // lingua del questionario (del fornitore)
+  editable: boolean;
+  mode: 'supplier' | 'preview';
+  maxMb: number;
+}
+const { items, answers, files, qLang, editable, mode, maxMb } = Astro.props;
+const ui = Astro.locals.lang;
+const d = dictFor(ui);
+
+// Raggruppa: sezione principale → blocchi (sottosezione + gruppo)
+type Block = { key: string; sub: Item['section'] | null; group: string | null; items: Item[] };
+const tops: { top: Item['top']; blocks: Block[] }[] = [];
+for (const it of items) {
+  let t = tops.find((x) => x.top.code === it.top.code);
+  if (!t) tops.push((t = { top: it.top, blocks: [] }));
+  const sub = it.section.parent_code ? it.section : null;
+  const key = `${sub?.code ?? ''}|${it.q.group_label ?? ''}`;
+  let b = t.blocks.at(-1);
+  if (!b || b.key !== key) t.blocks.push((b = { key, sub, group: it.q.group_label, items: [] }));
+  b.items.push(it);
+}
+const codesBefore = new Set<string>();
+const isChild = (it: Item) => {
+  const r = it.q.conditions.some((c) => codesBefore.has(c.q) && c.q.split('-')[0] === it.q.code.split('-')[0]);
+  codesBefore.add(it.q.code);
+  return r;
+};
+const fmtDate = (s: string | null) => (s ? s.slice(0, 10).split('-').reverse().join('/') : '');
+const today = new Date().toISOString().slice(0, 10);
+const i18n = {
+  saved: d.saved, saving: d.saving, save_error: d.save_error, uploading: d.uploading, upload: d.upload,
+  expiry_needed: d.expiry_needed, expiry_past: d.expiry_past, file_too_big: d.file_too_big.replace('{mb}', String(maxMb)),
+  remove: d.remove, submit_confirm: d.submit_confirm, submit_missing: d.submit_missing, err_generic: d.err_generic,
+  pattern_err: d.pattern_err, expiry: d.expiry,
+};
+---
+<div class="qf" data-mode={mode} data-editable={editable ? '1' : '0'} data-maxmb={maxMb}>
+  <nav class="rail no-print" aria-label={d.sections}>
+    <ol>
+      {tops.map((t, i) => (
+        <li><a href={`#sec-${t.top.code}`} data-tab={t.top.code} aria-current={i === 0 ? 'true' : undefined}>
+          <span class="dot" data-dot={t.top.code}></span>{sLabel(t.top, qLang)}
+        </a></li>
+      ))}
+    </ol>
+    <p class="savestate" id="savestate" aria-live="polite"></p>
+  </nav>
+
+  <div class="sections">
+    {tops.map((t, ti) => (
+      <section class="sec" id={`sec-${t.top.code}`} data-sec={t.top.code}>
+        <h2>{sLabel(t.top, qLang)}</h2>
+        {ti === 0 && <p class="notice">{dictFor(qLang).validity_note}</p>}
+        {t.blocks.map((b) => (
+          <div class="blk" data-sconds={b.sub ? JSON.stringify(b.sub.conditions) : '[]'}>
+            {b.sub && <h3 class="subh">{sLabel(b.sub, qLang)}</h3>}
+            {b.group && <p class="grouph">{b.group}</p>}
+            {b.items.map((it) => {
+              const q = it.q;
+              const name = `q_${q.code}`;
+              const val = answers.get(q.code) ?? (q.default_value ?? '');
+              const help = qHelp(q, qLang);
+              const hid = `h_${q.code}`;
+              const dis = !editable;
+              const child = isChild(it);
+              return (
+                <div class:list={['q', { child }]} id={`q-${q.code}`} data-code={q.code} data-type={q.type}
+                  data-required={q.required ? '1' : '0'} data-conds={JSON.stringify(q.conditions)}
+                  data-pattern={q.options?.pattern ?? ''} data-sec={t.top.code}>
+                  <div class="qhead">
+                    <span class="qtext" id={`l_${q.code}`}>{qText(q, qLang)}</span>
+                    {help && <button type="button" class="helpbtn" aria-expanded="false" aria-controls={hid} title={d.help}><span aria-hidden="true">?</span><span class="visually-hidden">{d.help}</span></button>}
+                  </div>
+                  {q.required ? <span class="req">{d.required}</span> : null}
+                  {help && <p class="help" id={hid} hidden>{help}</p>}
+
+                  {['text', 'email', 'number', 'date'].includes(q.type) && (
+                    <input type={q.type} name={name} value={val} disabled={dis} aria-labelledby={`l_${q.code}`}
+                      maxlength={q.type === 'text' || q.type === 'email' ? 500 : undefined} class={q.type === 'date' || q.type === 'number' ? 'short' : ''} />
+                  )}
+                  {q.type === 'textarea' && <textarea name={name} disabled={dis} maxlength="8000" aria-labelledby={`l_${q.code}`}>{val}</textarea>}
+                  {q.type === 'yesno' && (
+                    <div class="yn" role="radiogroup" aria-labelledby={`l_${q.code}`}>
+                      <label><input type="radio" name={name} value="SI" checked={val === 'SI'} disabled={dis} /> {dictFor(qLang).yes}</label>
+                      <label><input type="radio" name={name} value="NO" checked={val === 'NO'} disabled={dis} /> {dictFor(qLang).no}</label>
+                    </div>
+                  )}
+                  {q.type === 'select' && (
+                    <select name={name} disabled={dis} aria-labelledby={`l_${q.code}`} class="short">
+                      <option value="">{dictFor(qLang).select_ph}</option>
+                      {(q.options?.options ?? []).map((o: string) => <option value={o} selected={o === val}>{o}</option>)}
+                    </select>
+                  )}
+                  {q.type === 'fields' && (() => {
+                    const o = parseJson<Record<string, string>>(val, {});
+                    return (
+                      <div class="fields">
+                        {(q.options?.fields ?? []).map((f: string) => (
+                          <label>{f}<input type={q.options?.numeric ? 'number' : 'text'} min="0" data-f={f} value={o[f] ?? ''} disabled={dis} /></label>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                  {q.type === 'contacts' && (() => {
+                    const rows = parseJson<any[]>(val, []);
+                    const dl = dictFor(qLang);
+                    return (
+                      <div class="scroll-x">
+                        <table class="contacts">
+                          <thead><tr><th>{dl.contacts_role}</th><th>{dl.contacts_name}</th><th>{dl.contacts_surname}</th><th>{dl.contacts_email}</th><th>{dl.contacts_phone}</th></tr></thead>
+                          <tbody>
+                            {(q.options?.roles ?? []).map((r: any) => {
+                              const row = rows.find((x) => x?.role === r.label) ?? {};
+                              return (
+                                <tr data-role={r.label}>
+                                  <th scope="row">{r.label}{r.required && <span class="star" title={d.required}> *</span>}</th>
+                                  {['nome', 'cognome', 'email', 'telefono'].map((k) => (
+                                    <td><input type={k === 'email' ? 'email' : k === 'telefono' ? 'tel' : 'text'} data-k={k} value={row[k] ?? ''} disabled={dis} aria-label={`${r.label} ${k}`} maxlength="200" /></td>
+                                  ))}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    );
+                  })()}
+                  {q.type === 'acknowledge' && (() => {
+                    const doc = (qLang === 'en' && q.options?.doc_en) || q.options?.doc_it;
+                    const lab = (qLang === 'en' && q.options?.label_en) || q.options?.label_it || d.required;
+                    return (
+                      <div class="ack">
+                        {doc && <a class="btn ghost small" href={doc} target="_blank" rel="noopener">{dictFor(qLang).download_doc}</a>}
+                        <label><input type="checkbox" name={name} value="1" checked={val === '1'} disabled={dis} /> {lab}</label>
+                      </div>
+                    );
+                  })()}
+                  {q.type === 'file' && (
+                    <div class="filebox" data-expiry={q.requires_expiry ? '1' : '0'}>
+                      <ul class="files">
+                        {(files.get(q.code) ?? []).map((f) => (
+                          <li data-file-id={f.id} class={f.expiry_date && f.expiry_date < today ? 'expired' : ''}>
+                            <a href={`/api/file/${f.id}`}>{f.name}</a>
+                            {f.expiry_date && <span class="exp">{d.expiry}: {fmtDate(f.expiry_date)}</span>}
+                            {editable && mode === 'supplier' && <button type="button" class="btn ghost small rm">{d.remove}</button>}
+                          </li>
+                        ))}
+                      </ul>
+                      {editable && (
+                        <div class="upl">
+                          <input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.zip" aria-label={d.file_choose} />
+                          {!!q.requires_expiry && <label class="expl">{d.expiry}<input type="date" class="expd" min={today} /></label>}
+                          <button type="button" class="btn ghost small up">{d.upload}</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                  <p class="qerr err" role="alert"></p>
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        <div class="secnav no-print">
+          {ti < tops.length - 1 && <button type="button" class="btn ghost" data-goto={tops[ti + 1].top.code}>{d.next_section}: {sLabel(tops[ti + 1].top, qLang)}</button>}
+        </div>
+      </section>
+    ))}
+    <slot />
+  </div>
+</div>
+<script type="application/json" id="qf-i18n" set:html={JSON.stringify(i18n)} />
+
+<style>
+  .qf { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 2.5rem; align-items: start; }
+  .rail { position: sticky; top: 1.2rem; }
+  .rail ol { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--line); }
+  .rail a { display: flex; gap: .65rem; align-items: center; padding: .5rem .9rem; text-decoration: none; color: var(--muted); margin-left: -1px; border-left: 2px solid transparent; font-size: .95rem; }
+  .rail a[aria-current='true'] { color: var(--text); border-left-color: var(--pigment); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--muted); flex: none; background: conic-gradient(var(--pigment) var(--p, 0%), transparent 0); }
+  .dot.done { border-color: var(--pigment); background: var(--pigment); }
+  .savestate { font-size: .85rem; color: var(--muted); margin: 1rem .9rem; min-height: 1.4em; }
+  .sec h2 { font-size: 1.6rem; margin-bottom: 1.2rem; }
+  .subh { margin: 2rem 0 .3rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font-size: 1.15rem; }
+  .grouph { margin: 2rem 0 .4rem; font-weight: 500; color: var(--pigment); }
+  .q { padding: 1.15rem 0; border-bottom: 1px solid var(--line); }
+  .q.child { margin-left: 1.4rem; padding-left: 1rem; border-left: 2px solid var(--line); }
+  .qhead { display: flex; gap: .8rem; align-items: flex-start; justify-content: space-between; margin-bottom: .2rem; }
+  .qtext { font-weight: 500; max-width: 70ch; }
+  .req { display: inline-block; font-size: .78rem; color: var(--muted); margin-bottom: .55rem; }
+  .q:not(:has(.req)) .qhead { margin-bottom: .6rem; }
+  .helpbtn { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font: inherit; font-weight: 600; font-size: .85rem; line-height: 1; }
+  .helpbtn[aria-expanded='true'] { background: var(--pigment); color: var(--pigment-ink); border-color: var(--pigment); }
+  .help { background: var(--surface); border-radius: var(--radius-s); padding: .7rem .9rem; font-size: .92rem; margin: 0 0 .8rem; max-width: 72ch; }
+  .short { max-width: 260px; }
+  .yn { display: flex; gap: 1.6rem; }
+  .yn label { display: inline-flex; gap: .45rem; align-items: center; margin: 0; cursor: pointer; }
+  .fields { display: flex; gap: 1rem; flex-wrap: wrap; }
+  .fields label { font-size: .85rem; color: var(--muted); }
+  .fields input { width: 140px; margin-top: .2rem; }
+  table.contacts { border-collapse: collapse; width: 100%; min-width: 640px; }
+  table.contacts th, table.contacts td { padding: .3rem .3rem; text-align: left; font-weight: 400; font-size: .9rem; }
+  table.contacts thead th { color: var(--muted); }
+  table.contacts tbody th { white-space: nowrap; padding-right: .8rem; }
+  table.contacts input { padding: .45rem .55rem; }
+  .star { color: var(--pigment); }
+  .ack { display: flex; flex-direction: column; gap: .8rem; align-items: flex-start; }
+  .ack label { display: inline-flex; gap: .5rem; align-items: center; margin: 0; }
+  .files { list-style: none; padding: 0; margin: 0 0 .6rem; }
+  .files li { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; padding: .45rem 0; }
+  .files li a { word-break: break-all; }
+  .files .exp { font-size: .85rem; color: var(--muted); }
+  .files li.expired .exp { color: var(--bad); }
+  .upl { display: flex; flex-wrap: wrap; gap: .7rem; align-items: flex-end; }
+  .upl input[type='file'] { font: inherit; font-size: .9rem; color: var(--muted); max-width: 100%; }
+  .expl { font-size: .85rem; color: var(--muted); margin: 0; }
+  .expl input { width: 170px; margin-top: .2rem; }
+  .qerr:empty { display: none; }
+  .qerr { margin: .5rem 0 0; }
+  .q.missing { border-left: 3px solid var(--bad); padding-left: .9rem; }
+  .secnav { margin-top: 2rem; }
+  [data-hidden] { display: none !important; }
+  @media (max-width: 860px) {
+    .qf { grid-template-columns: 1fr; gap: 1rem; }
+    .rail { position: static; }
+    .rail ol { display: flex; flex-wrap: wrap; border: 0; gap: .2rem; }
+    .rail a { border-left: 0; border-bottom: 2px solid transparent; padding: .4rem .6rem; }
+    .rail a[aria-current='true'] { border-bottom-color: var(--pigment); }
+    .q.child { margin-left: .4rem; }
+  }
+  @media print { .qf { display: block; } .sec { display: block !important; } }
+</style>
+
+<script>
+  import { evalConds, type Cond } from '../lib/conditions';
+
+  const root = document.querySelector<HTMLElement>('.qf');
+  if (root) init(root);
+
+  function init(root: HTMLElement) {
+    const T = JSON.parse(document.getElementById('qf-i18n')!.textContent || '{}');
+    const preview = root.dataset.mode === 'preview';
+    const editable = root.dataset.editable === '1';
+    const maxMb = Number(root.dataset.maxmb || 20);
+    const qs = [...root.querySelectorAll<HTMLElement>('.q')];
+    const state = document.getElementById('savestate')!;
+
+    // ---------------------------------------------------------- valori
+    const valueOf = (q: HTMLElement): string => {
+      const type = q.dataset.type;
+      if (type === 'yesno') return q.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? '';
+      if (type === 'acknowledge') return q.querySelector<HTMLInputElement>('input[type=checkbox]')?.checked ? '1' : '';
+      if (type === 'fields') {
+        const o: Record<string, string> = {};
+        q.querySelectorAll<HTMLInputElement>('[data-f]').forEach((i) => (o[i.dataset.f!] = i.value.trim()));
+        return Object.values(o).some(Boolean) ? JSON.stringify(o) : '';
+      }
+      if (type === 'contacts') {
+        const rows = [...q.querySelectorAll<HTMLTableRowElement>('tr[data-role]')].map((tr) => {
+          const r: Record<string, string> = { role: tr.dataset.role! };
+          tr.querySelectorAll<HTMLInputElement>('[data-k]').forEach((i) => (r[i.dataset.k!] = i.value.trim()));
+          return r;
+        }).filter((r) => r.nome || r.cognome || r.email || r.telefono);
+        return rows.length ? JSON.stringify(rows) : '';
+      }
+      if (type === 'file') return String(q.querySelectorAll('.files li').length || '');
+      const el = q.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select');
+      return el?.value.trim() ?? '';
+    };
+    const answered = (q: HTMLElement): boolean => {
+      const v = valueOf(q);
+      if (q.dataset.type === 'contacts') {
+        const req = [...q.querySelectorAll<HTMLTableRowElement>('tr[data-role]')].filter((tr) => tr.querySelector('.star'));
+        const full = (tr: HTMLTableRowElement) => ['nome', 'cognome', 'email'].every((k) => tr.querySelector<HTMLInputElement>(`[data-k=${k}]`)!.value.trim());
+        return req.length ? req.every(full) : [...q.querySelectorAll<HTMLTableRowElement>('tr[data-role]')].some(full);
+      }
+      if (q.dataset.type === 'fields') return [...q.querySelectorAll<HTMLInputElement>('[data-f]')].every((i) => i.value.trim());
+      return v !== '';
+    };
+    const condValue = (q: HTMLElement) =>
+      ['file', 'contacts', 'fields', 'acknowledge'].includes(q.dataset.type!) ? (answered(q) ? '1' : '') : valueOf(q);
+
+    // ---------------------------------------------------------- visibilità
+    const byCode = new Map(qs.map((q) => [q.dataset.code!, q]));
+    function recompute() {
+      const visible = new Set<string>();
+      const getVal = (code: string) => (visible.has(code) ? condValue(byCode.get(code)!) : '');
+      const blockOk = new Map<HTMLElement, boolean>();
+      for (const q of qs) {
+        const blk = q.closest<HTMLElement>('.blk')!;
+        if (!blockOk.has(blk)) blockOk.set(blk, evalConds(JSON.parse(blk.dataset.sconds || '[]') as Cond[], getVal));
+        const ok = blockOk.get(blk)! && evalConds(JSON.parse(q.dataset.conds || '[]') as Cond[], getVal);
+        if (ok) visible.add(q.dataset.code!);
+        q.toggleAttribute('data-hidden', !ok);
+      }
+      root.querySelectorAll<HTMLElement>('.blk').forEach((b) =>
+        b.toggleAttribute('data-hidden', !b.querySelector('.q:not([data-hidden])')));
+      // avanzamento per sezione
+      root.querySelectorAll<HTMLElement>('[data-dot]').forEach((dot) => {
+        const req = qs.filter((q) => q.dataset.sec === dot.dataset.dot && !q.hasAttribute('data-hidden') && q.dataset.required === '1');
+        const ok = req.filter(answered).length;
+        const p = req.length ? Math.round((ok / req.length) * 100) : 100;
+        dot.style.setProperty('--p', `${p}%`);
+        dot.classList.toggle('done', p === 100);
+      });
+    }
+
+    // ---------------------------------------------------------- schede sezione
+    const secs = [...root.querySelectorAll<HTMLElement>('.sec')];
+    function show(code: string, scroll = true) {
+      secs.forEach((s) => s.toggleAttribute('hidden', s.dataset.sec !== code));
+      root.querySelectorAll<HTMLAnchorElement>('[data-tab]').forEach((a) =>
+        a.setAttribute('aria-current', String(a.dataset.tab === code)));
+      if (scroll) root.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    root.querySelectorAll<HTMLAnchorElement>('[data-tab]').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); show(a.dataset.tab!); }));
+    root.querySelectorAll<HTMLButtonElement>('[data-goto]').forEach((b) => b.addEventListener('click', () => show(b.dataset.goto!)));
+    const initial = location.hash.match(/^#(?:sec|q)-([A-Z]+)/)?.[1];
+    show(secs.some((s) => s.dataset.sec === initial) ? initial! : secs[0]?.dataset.sec ?? '', false);
+
+    // ---------------------------------------------------------- aiuto "?"
+    root.querySelectorAll<HTMLButtonElement>('.helpbtn').forEach((b) => b.addEventListener('click', () => {
+      const p = document.getElementById(b.getAttribute('aria-controls')!)!;
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      b.setAttribute('aria-expanded', String(open));
+      p.hidden = !open;
+    }));
+
+    // ---------------------------------------------------------- salvataggio automatico
+    const dirty = new Set<string>();
+    let timer: number | undefined;
+    const say = (s: string) => (state.textContent = s);
+    async function save() {
+      if (!dirty.size || preview) return;
+      const payload: Record<string, string> = {};
+      dirty.forEach((c) => (payload[c] = valueOf(byCode.get(c)!)));
+      dirty.clear();
+      say(T.saving);
+      try {
+        const r = await fetch('/api/fornitore/salva', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answers: payload }) });
+        if (!r.ok) throw new Error();
+        const j = await r.json();
+        say(`${T.saved} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+        document.dispatchEvent(new CustomEvent('qf:progress', { detail: j.progress }));
+      } catch {
+        Object.keys(payload).forEach((c) => dirty.add(c));
+        say(T.save_error);
+      }
+    }
+    const touch = (q: HTMLElement) => {
+      const pat = q.dataset.pattern;
+      const err = q.querySelector<HTMLElement>('.qerr')!;
+      if (pat) { const v = valueOf(q); try { err.textContent = v && !new RegExp(pat).test(v) ? T.pattern_err : ''; } catch { /* */ } }
+      q.classList.remove('missing');
+      recompute();
+      if (!editable || q.dataset.type === 'file') return;
+      dirty.add(q.dataset.code!);
+      clearTimeout(timer);
+      timer = window.setTimeout(save, 900);
+    };
+    qs.forEach((q) => {
+      if (q.dataset.type === 'file') return;
+      q.addEventListener('input', () => touch(q));
+      q.addEventListener('change', () => touch(q));
+    });
+    window.addEventListener('beforeunload', (e) => { if (dirty.size) { save(); e.preventDefault(); } });
+
+    // ---------------------------------------------------------- allegati
+    const today = new Date().toISOString().slice(0, 10);
+    root.querySelectorAll<HTMLElement>('.filebox').forEach((box) => {
+      const q = box.closest<HTMLElement>('.q')!;
+      const err = q.querySelector<HTMLElement>('.qerr')!;
+      const list = box.querySelector('.files')!;
+      const bindRemove = (li: HTMLElement) => li.querySelector<HTMLButtonElement>('.rm')?.addEventListener('click', async () => {
+        if (preview) { li.remove(); recompute(); return; }
+        const r = await fetch(`/api/fornitore/file/${li.dataset.fileId}`, { method: 'DELETE' });
+        if (r.ok) { li.remove(); recompute(); const j = await r.json(); document.dispatchEvent(new CustomEvent('qf:progress', { detail: j.progress })); }
+        else err.textContent = T.err_generic;
+      });
+      list.querySelectorAll<HTMLElement>('li').forEach(bindRemove);
+      box.querySelector<HTMLButtonElement>('.up')?.addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget as HTMLButtonElement;
+        const input = box.querySelector<HTMLInputElement>('input[type=file]')!;
+        const exp = box.querySelector<HTMLInputElement>('.expd');
+        err.textContent = '';
+        const file = input.files?.[0];
+        if (!file) return;
+        if (file.size > maxMb * 1024 * 1024) { err.textContent = T.file_too_big; return; }
+        if (box.dataset.expiry === '1') {
+          if (!exp?.value) { err.textContent = T.expiry_needed; return; }
+          if (exp.value < today) { err.textContent = T.expiry_past; return; }
+        }
+        if (preview) return;
+        const fd = new FormData();
+        fd.append('code', q.dataset.code!);
+        fd.append('file', file);
+        if (exp?.value) fd.append('expiry', exp.value);
+        btn.disabled = true; btn.textContent = T.uploading;
+        try {
+          const r = await fetch('/api/fornitore/upload', { method: 'POST', body: fd });
+          const j = await r.json();
+          if (!r.ok) throw new Error(j.message || T.err_generic);
+          const li = document.createElement('li');
+          li.dataset.fileId = String(j.file.id);
+          const a = document.createElement('a'); a.href = `/api/file/${j.file.id}`; a.textContent = j.file.name; li.append(a);
+          if (j.file.expiry_date) { const s = document.createElement('span'); s.className = 'exp'; s.textContent = `${T.expiry}: ${j.file.expiry_date.split('-').reverse().join('/')}`; li.append(' ', s); }
+          const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn ghost small rm'; rm.textContent = T.remove; li.append(' ', rm);
+          list.append(li); bindRemove(li);
+          input.value = ''; if (exp) exp.value = '';
+          q.classList.remove('missing');
+          recompute();
+          document.dispatchEvent(new CustomEvent('qf:progress', { detail: j.progress }));
+        } catch (e: any) { err.textContent = e.message || T.err_generic; }
+        finally { btn.disabled = false; btn.textContent = T.upload; }
+      });
+    });
+
+    // ---------------------------------------------------------- invio
+    document.getElementById('qf-submit')?.addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget as HTMLButtonElement;
+      await save();
+      if (!confirm(T.submit_confirm)) return;
+      btn.disabled = true;
+      const out = document.getElementById('qf-result')!;
+      try {
+        const r = await fetch('/api/fornitore/invia', { method: 'POST' });
+        const j = await r.json();
+        if (r.ok) { location.href = '/fornitore?inviato=1'; return; }
+        if (j.missing?.length) {
+          out.innerHTML = '';
+          const p = document.createElement('p'); p.textContent = T.submit_missing; out.append(p);
+          const ul = document.createElement('ul');
+          for (const m of j.missing) {
+            byCode.get(m.code)?.classList.add('missing');
+            const li = document.createElement('li'); const a = document.createElement('a');
+            a.href = `#q-${m.code}`; a.textContent = m.text.length > 110 ? m.text.slice(0, 107) + '…' : m.text;
+            a.addEventListener('click', (e) => { e.preventDefault(); show(m.section, false); byCode.get(m.code)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+            li.append(a); ul.append(li);
+          }
+          out.append(ul); out.hidden = false; out.scrollIntoView({ behavior: 'smooth' });
+        } else { out.textContent = j.message || T.err_generic; out.hidden = false; }
+      } catch { out.textContent = T.err_generic; out.hidden = false; }
+      finally { btn.disabled = false; }
+    });
+
+    recompute();
+  }
+</script>

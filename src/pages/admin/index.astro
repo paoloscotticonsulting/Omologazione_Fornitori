@@ -1,0 +1,104 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { all } from '../../lib/db';
+import { STATUSES, statusLabel } from '../../lib/status';
+import { fmtDate } from '../../lib/admin';
+
+const auth = Astro.locals.auth;
+if (auth?.kind !== 'user') return Astro.redirect('/login');
+const sp = Astro.url.searchParams;
+const fStatus = sp.get('stato') ?? '';
+const fType = sp.get('tipo') ?? '';
+const fCoded = sp.get('cod') ?? '';
+const q = (sp.get('q') ?? '').trim();
+
+const counts = new Map((await all<any>('SELECT status, COUNT(*) n FROM suppliers GROUP BY status')).map((r) => [r.status, r.n]));
+const types = await all<any>('SELECT id, label FROM supplier_types ORDER BY sort, label');
+
+const where: string[] = [];
+const params: unknown[] = [];
+if (fStatus) { where.push('s.status = ?'); params.push(fStatus); }
+if (fType) { where.push('s.type_id = ?'); params.push(Number(fType)); }
+if (fCoded) { where.push('s.coded = ?'); params.push(fCoded === '1' ? 1 : 0); }
+if (q) {
+  where.push(`(s.name LIKE ? OR s.oracle_code LIKE ? OR EXISTS (SELECT 1 FROM supplier_contacts c WHERE c.supplier_id = s.id AND c.email LIKE ?))`);
+  params.push(`%${q}%`, `%${q}%`, `%${q}%`);
+}
+const rows = await all<any>(
+  `SELECT s.*, t.label AS type_label FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id
+   ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.updated_at DESC LIMIT 500`, ...params);
+const total = [...counts.values()].reduce((a, b) => a + b, 0);
+const isAdmin = auth.isAdmin;
+const link = (stato: string) => {
+  const u = new URLSearchParams(sp); stato ? u.set('stato', stato) : u.delete('stato'); return `/admin?${u}`;
+};
+---
+<Admin title="Cruscotto">
+  <div class="spread">
+    <h1>Cruscotto omologazioni</h1>
+    {isAdmin && <a class="btn" href="/admin/fornitori/nuovo">Nuovo fornitore</a>}
+  </div>
+  {sp.get('err') === 'perm' && <p class="notice bad">Questa funzione è riservata agli amministratori.</p>}
+
+  <nav class="tiles" aria-label="Filtra per stato">
+    <a href={link('')} aria-current={!fStatus ? 'true' : undefined}><span class="n">{total}</span><span>Tutti</span></a>
+    {STATUSES.map((s) => (
+      <a href={link(s)} aria-current={fStatus === s ? 'true' : undefined} class={`st-${s}`}>
+        <span class="n">{counts.get(s) ?? 0}</span><span>{statusLabel(s)}</span>
+      </a>
+    ))}
+  </nav>
+
+  <form class="filters row" method="get">
+    {fStatus && <input type="hidden" name="stato" value={fStatus} />}
+    <input type="search" name="q" value={q} placeholder="Ragione sociale, codice Oracle o e-mail" aria-label="Cerca" />
+    <select name="tipo" aria-label="Tipologia">
+      <option value="">Tutte le tipologie</option>
+      {types.map((t) => <option value={t.id} selected={String(t.id) === fType}>{t.label}</option>)}
+    </select>
+    <select name="cod" aria-label="Codifica">
+      <option value="">Codificati e non</option>
+      <option value="1" selected={fCoded === '1'}>Codificati</option>
+      <option value="0" selected={fCoded === '0'}>Non codificati</option>
+    </select>
+    <button class="btn ghost" type="submit">Filtra</button>
+  </form>
+
+  {rows.length === 0 ? (
+    <p class="empty">Nessun fornitore corrisponde ai filtri. {isAdmin && <a href="/admin/fornitori/nuovo">Inserisci un nuovo fornitore</a>}</p>
+  ) : (
+    <div class="scroll-x">
+      <table class="data">
+        <thead><tr><th>Ragione sociale</th><th>Tipologia</th><th>Lingua</th><th>Stato</th><th>Codifica</th><th>Avanzamento</th><th>Aggiornato</th></tr></thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr class="rowlink" data-href={`/admin/fornitori/${r.id}`}>
+              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a></td>
+              <td>{r.type_label ?? '—'}</td>
+              <td>{r.lang.toUpperCase()}</td>
+              <td><span class={`badge st-${r.status}`}>{statusLabel(r.status)}</span></td>
+              <td>{r.coded ? `Codificato ${r.oracle_code ?? ''}` : 'Non codificato'}</td>
+              <td><div class="row"><div class="bar" style="width:90px"><span style={`width:${r.progress}%`}></span></div><small>{r.progress}%</small></div></td>
+              <td>{fmtDate(r.updated_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )}
+</Admin>
+<script>
+  document.querySelectorAll<HTMLElement>('tr[data-href]').forEach((tr) =>
+    tr.addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest('a')) location.href = tr.dataset.href!; }));
+</script>
+<style>
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: .6rem; margin: 1.4rem 0 1.6rem; }
+  .tiles a { display: flex; flex-direction: column; gap: .1rem; padding: .8rem .9rem; border: 1px solid var(--line); border-radius: var(--radius-m); text-decoration: none; font-size: .85rem; }
+  .tiles a span:last-child { color: var(--muted); }
+  .tiles a[aria-current='true'] { border-color: currentColor; background: var(--surface); }
+  .tiles .n { font-size: 1.6rem; font-weight: 300; color: var(--text); line-height: 1.1; }
+  .filters { margin-bottom: 1.2rem; }
+  .filters input[type='search'] { flex: 1 1 280px; width: auto; }
+  .filters select { width: auto; }
+  .empty { color: var(--muted); padding: 2rem 0; }
+</style>

@@ -1,0 +1,206 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import SupplierForm from '../../../components/SupplierForm.astro';
+import { all, first, run } from '../../../lib/db';
+import { fmtDate, fmtDateTime, str } from '../../../lib/admin';
+import { formRefs, parseSupplierForm } from '../../../lib/supplierForm';
+import { ACTIONS, statusLabel, type Action } from '../../../lib/status';
+import { contactsOf, ensureFolder, setStatus } from '../../../lib/suppliers';
+import { createSnapshot, refreshProgress } from '../../../lib/questionnaire';
+import { mailIntegration, mailInvite } from '../../../lib/mail';
+
+const auth = Astro.locals.auth;
+if (auth?.kind !== 'user') return Astro.redirect('/login');
+const id = Number(Astro.params.id);
+let s = await first<any>('SELECT * FROM suppliers WHERE id = ?', id);
+if (!s) return Astro.redirect('/admin');
+const isAdmin = auth.isAdmin;
+const { types, sections } = await formRefs();
+let formErrors: string[] = [];
+let errors: string[] = [];
+let contacts = (await contactsOf(id)).map((c) => c.email);
+let formValues: any = s;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action') ?? '');
+  const back = (ok: string) => Astro.redirect(`/admin/fornitori/${id}?ok=${ok}`);
+
+  if (action === 'save') {
+    if (!isAdmin) return Astro.redirect('/admin?err=perm');
+    const r = await parseSupplierForm(fd, id);
+    formErrors = r.errors;
+    if (!formErrors.length) {
+      const v = r.values;
+      await run(`UPDATE suppliers SET name=?, lang=?, type_id=?, coded=?, oracle_code=?, sections=?, notes=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+        v.name, v.lang, v.type_id, v.coded, v.oracle_code, v.sections, v.notes, id);
+      if (v.coded && !s.coded) {
+        await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
+          id, s.status, s.status, `Codificato in Oracle con codice ${v.oracle_code}`, auth.email);
+      }
+      await run('DELETE FROM supplier_contacts WHERE supplier_id = ?', id);
+      for (const [i, e] of r.emails.entries()) await run('INSERT INTO supplier_contacts (supplier_id, email, position) VALUES (?,?,?)', id, e, i + 1);
+      await refreshProgress(id);
+      return back('salvato');
+    }
+    formValues = r.values; contacts = r.emails;
+  } else if (action === 'invite') {
+    if (!isAdmin) return Astro.redirect('/admin?err=perm');
+    const to = (await contactsOf(id)).map((c) => c.email);
+    try {
+      if (!s.snapshot_id || s.status === 'da_invitare') {
+        await run('UPDATE suppliers SET snapshot_id = ? WHERE id = ?', await createSnapshot(), id);
+      }
+      await mailInvite(to, s.name, s.lang === 'en' ? 'en' : 'it', Astro.url.origin);
+      if (s.status === 'da_invitare') await setStatus(id, 'invitato', auth.email, `Invito inviato a ${to.join(', ')}`);
+      else await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
+        id, s.status, s.status, `Invito reinviato a ${to.join(', ')}`, auth.email);
+      await refreshProgress(id);
+      return back('invito');
+    } catch (e) { console.error('invite', e); errors = ['Invio dell’invito non riuscito. Verifica la configurazione della casella di posta e riprova.']; }
+  } else if (action === 'folder') {
+    try { await ensureFolder(id); return back('cartella'); } catch (e) { console.error(e); errors = ['Creazione della cartella SharePoint non riuscita. Verifica la configurazione.']; }
+  } else if (action in ACTIONS) {
+    const a = ACTIONS[action as Action];
+    const note = str(fd, 'note', 4000);
+    if (a.adminOnly && !isAdmin) return Astro.redirect('/admin?err=perm');
+    if (!a.from.includes(s.status)) errors = ['L’operazione non è disponibile nello stato attuale.'];
+    else if (a.needsNote && !note) errors = ['Scrivi una nota: verrà registrata nello storico' + (action === 'reopen' ? ' e inviata al fornitore.' : '.')];
+    else {
+      await setStatus(id, a.to, auth.email, note || null);
+      if (action === 'reopen') {
+        try { await mailIntegration((await contactsOf(id)).map((c) => c.email), s.name, note, s.lang === 'en' ? 'en' : 'it', Astro.url.origin); }
+        catch (e) { console.error(e); return back('stato_nomail'); }
+      }
+      return back('stato');
+    }
+  }
+  s = await first<any>('SELECT * FROM suppliers WHERE id = ?', id);
+  if (action !== 'save') formValues = s;
+}
+
+const contactRows = await contactsOf(id);
+const history = await all<any>('SELECT * FROM status_history WHERE supplier_id = ? ORDER BY id DESC', id);
+const snap = s.snapshot_id ? await first<any>('SELECT id, created_at FROM snapshots WHERE id = ?', s.snapshot_id) : null;
+const fileStats = await first<any>(
+  `SELECT COUNT(*) n, SUM(CASE WHEN expiry_date < date('now') THEN 1 ELSE 0 END) expired,
+          SUM(CASE WHEN expiry_date BETWEEN date('now') AND date('now','+60 days') THEN 1 ELSE 0 END) soon
+   FROM files WHERE supplier_id = ? AND deleted = 0`, id);
+const ok = Astro.url.searchParams.get('ok');
+const okMsg: Record<string, string> = {
+  creato: 'Fornitore creato e cartella SharePoint predisposta.',
+  creato_nofolder: 'Fornitore creato. La cartella SharePoint non è stata creata: riprova con «Crea cartella SharePoint».',
+  salvato: 'Anagrafica salvata.', invito: 'Invito inviato.', stato: 'Stato aggiornato.', cartella: 'Cartella SharePoint creata.',
+  stato_nomail: 'Stato aggiornato, ma l’e-mail al fornitore non è partita.',
+};
+const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][])
+  .filter(([, a]) => a.from.includes(s.status) && (!a.adminOnly || isAdmin));
+---
+<Admin title={s.name}>
+  <p><a href="/admin">Cruscotto</a></p>
+  <div class="spread head">
+    <div>
+      <h1>{s.name}</h1>
+      <div class="row">
+        <span class={`badge st-${s.status}`}>{statusLabel(s.status)}</span>
+        <span class="muted">{s.coded ? `Codificato, codice Oracle ${s.oracle_code}` : 'Non codificato'}</span>
+      </div>
+    </div>
+    <div class="prog">
+      <small class="muted">Domande obbligatorie completate</small>
+      <div class="row"><div class="bar" style="width:180px"><span style={`width:${s.progress}%`}></span></div><strong>{s.progress}%</strong></div>
+    </div>
+  </div>
+
+  {ok && okMsg[ok] && <p class="notice ok" role="status">{okMsg[ok]}</p>}
+  {errors.length > 0 && <div class="notice bad" role="alert">{errors.map((e) => <p>{e}</p>)}</div>}
+
+  <div class="cols">
+    <div>
+      <section class="panel">
+        <h2>Omologazione</h2>
+        <div class="row links">
+          <a class="btn ghost small" href={`/admin/fornitori/${id}/risposte`}>Visualizza risposte</a>
+          <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>Esporta Excel</a>
+          {s.sp_folder_url ? <a class="btn ghost small" href={s.sp_folder_url} target="_blank" rel="noopener">Cartella SharePoint</a>
+            : <form method="post"><input type="hidden" name="action" value="folder" /><button class="btn ghost small">Crea cartella SharePoint</button></form>}
+        </div>
+        <dl class="facts">
+          <dt>Invitato</dt><dd>{fmtDateTime(s.invited_at) || '—'}</dd>
+          <dt>Inviato dal fornitore</dt><dd>{fmtDateTime(s.submitted_at) || '—'}</dd>
+          <dt>Versione questionario</dt><dd>{snap ? `n. ${snap.id} del ${fmtDate(snap.created_at)}` : 'Assegnata all’invio dell’invito'}</dd>
+          <dt>Allegati</dt><dd>{fileStats?.n ?? 0}{fileStats?.expired ? `, ${fileStats.expired} scaduti` : ''}{fileStats?.soon ? `, ${fileStats.soon} in scadenza entro 60 giorni` : ''}</dd>
+        </dl>
+
+        {isAdmin && (
+          <form method="post" class="invite">
+            <input type="hidden" name="action" value="invite" />
+            <button class="btn" type="submit">{s.status === 'da_invitare' ? 'Invia invito al questionario' : 'Reinvia invito'}</button>
+            <p class="hint">L’invito parte verso {contactRows.map((c) => c.email).join(' e ')} in {s.lang === 'en' ? 'inglese' : 'italiano'}.
+              {s.status === 'da_invitare' && ' Il fornitore riceverà la versione attuale del questionario.'}</p>
+          </form>
+        )}
+
+        {actions.length > 0 && (
+          <form method="post" class="actions">
+            <label for="note">Nota <small>(obbligatoria per integrazione e respingimento; per l’integrazione viene inviata al fornitore)</small></label>
+            <textarea id="note" name="note" maxlength="4000"></textarea>
+            <div class="row">
+              {actions.map(([key, a]) => (
+                <button class={key === 'approve' ? 'btn' : key === 'reject' ? 'btn danger' : 'btn ghost'} name="action" value={key} type="submit">{a.label}</button>
+              ))}
+            </div>
+          </form>
+        )}
+      </section>
+
+      <section class="panel">
+        <h2>Anagrafica</h2>
+        <form method="post">
+          <input type="hidden" name="action" value="save" />
+          <SupplierForm s={formValues} contacts={contacts} types={types} sections={sections} errors={formErrors} disabled={!isAdmin} />
+          {isAdmin && <button class="btn" type="submit">Salva anagrafica</button>}
+        </form>
+      </section>
+    </div>
+
+    <aside>
+      <section class="panel">
+        <h3>Accessi</h3>
+        <ul class="plain">
+          {contactRows.map((c) => <li>{c.email}<br /><small class="muted">{c.last_login ? `Ultimo accesso ${fmtDateTime(c.last_login)}` : 'Mai entrato'}</small></li>)}
+        </ul>
+      </section>
+      <section class="panel">
+        <h3>Storico</h3>
+        <ol class="plain hist">
+          {history.map((h) => (
+            <li>
+              <span class={`badge st-${h.to_status}`}>{statusLabel(h.to_status)}</span>
+              <small class="muted">{fmtDateTime(h.created_at)}, {h.actor}</small>
+              {h.note && <p>{h.note}</p>}
+            </li>
+          ))}
+        </ol>
+      </section>
+    </aside>
+  </div>
+</Admin>
+<style>
+  .head { margin-bottom: 1.4rem; }
+  .head h1 { margin-bottom: .4rem; }
+  .prog { text-align: right; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.4rem; align-items: start; }
+  @media (max-width: 1100px) { .cols { grid-template-columns: 1fr; } }
+  .links { margin-bottom: 1rem; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1.2rem; margin: 0 0 1.4rem; font-size: .93rem; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; }
+  .invite { margin-bottom: 1.4rem; }
+  .actions { border-top: 1px solid var(--line); padding-top: 1.2rem; }
+  .actions textarea { min-height: 4.5rem; margin-bottom: .8rem; }
+  ul.plain, ol.plain { list-style: none; padding: 0; margin: 0; }
+  ul.plain li { padding: .4rem 0; word-break: break-all; }
+  .hist li { padding: .7rem 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: .3rem; align-items: flex-start; }
+  .hist li p { margin: 0; font-size: .9rem; }
+</style>

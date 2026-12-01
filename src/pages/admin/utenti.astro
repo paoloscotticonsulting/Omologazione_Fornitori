@@ -1,0 +1,64 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { adminOrNull, str, fmtDateTime } from '../../lib/admin';
+import { adminCount, isEmail, normalizeEmail } from '../../lib/auth';
+import { all, first, run } from '../../lib/db';
+
+const me = adminOrNull(Astro);
+if (!me) return Astro.redirect('/admin?err=perm');
+let msg = '', bad = false;
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action'));
+  if (action === 'add') {
+    const email = normalizeEmail(fd.get('email'));
+    if (!isEmail(email)) { msg = 'Inserisci un indirizzo e-mail valido.'; bad = true; }
+    else if (await first('SELECT 1 FROM users WHERE email = ?', email)) { msg = 'L’utente è già presente.'; bad = true; }
+    else { await run('INSERT INTO users (email, name, is_admin) VALUES (?,?,?)', email, str(fd, 'name', 120) || null, fd.get('is_admin') ? 1 : 0); msg = 'Utente aggiunto.'; }
+  } else {
+    const id = Number(fd.get('id'));
+    const u = await first<any>('SELECT * FROM users WHERE id = ?', id);
+    const isAdmin = fd.get('is_admin') ? 1 : 0, active = fd.get('active') ? 1 : 0;
+    if (u && u.is_admin && u.active && (!isAdmin || !active) && (await adminCount()) <= 1) { msg = 'Deve restare almeno un amministratore attivo.'; bad = true; }
+    else if (u) {
+      await run('UPDATE users SET name = ?, is_admin = ?, active = ? WHERE id = ?', str(fd, 'name', 120) || null, isAdmin, active, id);
+      if (!active) await run(`DELETE FROM sessions WHERE kind = 'user' AND subject_id = ?`, id);
+      msg = 'Utente salvato.';
+    }
+  }
+}
+const users = await all<any>('SELECT * FROM users ORDER BY active DESC, email');
+---
+<Admin title="Utenti e ruoli">
+  <h1>Utenti e ruoli</h1>
+  <p>Solo le persone in questo elenco possono entrare con l’account Microsoft. Gli amministratori gestiscono fornitori, questionario e utenti; gli altri utenti consultano cruscotto, risposte, statistiche ed export, prendono in carico i questionari e possono richiedere integrazioni.</p>
+  {msg && <p class:list={['notice', { bad }]} role="status">{msg}</p>}
+  <div class="scroll-x">
+    <table class="data">
+      <thead><tr><th>E-mail</th><th>Nome</th><th>Amministratore</th><th>Attivo</th><th>Ultimo accesso</th><th></th></tr></thead>
+      <tbody>
+        {users.map((u) => (
+          <tr>
+            <td>{u.email}{u.email === me.email && <small class="muted"> (tu)</small>}</td>
+            <td><input form={`u${u.id}`} name="name" type="text" value={u.name ?? ''} /></td>
+            <td><input form={`u${u.id}`} name="is_admin" type="checkbox" value="1" checked={!!u.is_admin} aria-label="Amministratore" /></td>
+            <td><input form={`u${u.id}`} name="active" type="checkbox" value="1" checked={!!u.active} aria-label="Attivo" /></td>
+            <td>{fmtDateTime(u.last_login) || '—'}</td>
+            <td><form method="post" id={`u${u.id}`}><input type="hidden" name="action" value="save" /><input type="hidden" name="id" value={u.id} /><button class="btn ghost small">Salva</button></form></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <form method="post" class="panel add">
+    <input type="hidden" name="action" value="add" />
+    <h2>Aggiungi utente</h2>
+    <div class="grid2">
+      <div class="field"><label for="email">E-mail aziendale</label><input id="email" name="email" type="email" required /></div>
+      <div class="field"><label for="name">Nome e cognome</label><input id="name" name="name" type="text" /></div>
+    </div>
+    <div class="checks field"><label><input type="checkbox" name="is_admin" value="1" /> Amministratore</label></div>
+    <button class="btn" type="submit">Aggiungi utente</button>
+  </form>
+</Admin>
+<style>.add { margin-top: 1.6rem; }</style>

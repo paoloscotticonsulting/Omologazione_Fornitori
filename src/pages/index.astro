@@ -1,0 +1,4 @@
+---
+const a = Astro.locals.auth;
+return Astro.redirect(a?.kind === 'user' ? '/admin' : a?.kind === 'supplier' ? '/fornitore' : '/login');
+---

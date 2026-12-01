@@ -1,0 +1,31 @@
+---
+import Supplier from '../../layouts/Supplier.astro';
+import QuestionForm from '../../components/QuestionForm.astro';
+import { loadSupplierContext } from '../../lib/questionnaire';
+import { t } from '../../lib/i18n';
+import { EDITABLE, type Status } from '../../lib/status';
+import { cfg } from '../../lib/config';
+
+const auth = Astro.locals.auth!;
+if (auth.kind !== 'supplier') return Astro.redirect('/login');
+const ctx = await loadSupplierContext(auth.supplierId);
+if (!ctx) return Astro.redirect('/login');
+const lang = Astro.locals.lang;
+const editable = EDITABLE.includes(ctx.supplier.status as Status);
+---
+<Supplier company={ctx.supplier.name} title={t(lang, 'open_q')}>
+  <p class="no-print back"><a href="/fornitore">{t(lang, 'back_intro')}</a></p>
+  {!editable && <p class="notice">{t(lang, 'readonly')}</p>}
+  <QuestionForm items={ctx.items} answers={ctx.answers} files={ctx.files} qLang={ctx.lang} editable={editable} mode="supplier" maxMb={cfg().maxUploadMb}>
+    {editable && (
+      <div class="submit no-print">
+        <div class="notice bad" id="qf-result" hidden role="alert"></div>
+        <button type="button" class="btn" id="qf-submit">{t(lang, 'submit')}</button>
+      </div>
+    )}
+  </QuestionForm>
+</Supplier>
+<style>
+  .back { margin: 0 0 1.5rem; font-size: .92rem; }
+  .submit { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--line); }
+</style>

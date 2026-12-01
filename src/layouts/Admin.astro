@@ -1,0 +1,58 @@
+---
+import Base from './Base.astro';
+import Logo from '../components/Logo.astro';
+import Prefs from '../components/Prefs.astro';
+interface Props { title: string }
+const auth = Astro.locals.auth;
+const isAdmin = auth?.kind === 'user' && auth.isAdmin;
+const path = Astro.url.pathname;
+const nav = [
+  { href: '/admin', label: 'Cruscotto', match: (p: string) => p === '/admin' || p.startsWith('/admin/fornitori') },
+  { href: '/admin/statistiche', label: 'Statistiche' },
+  { href: '/admin/export', label: 'Export Excel', download: true },
+  ...(isAdmin ? [
+    { href: '/admin/questionario', label: 'Questionario' },
+    { href: '/admin/sezioni', label: 'Sezioni' },
+    { href: '/admin/tipologie', label: 'Tipologie fornitore' },
+    { href: '/admin/utenti', label: 'Utenti e ruoli' },
+  ] : []),
+];
+const active = (n: any) => (n.match ? n.match(path) : path.startsWith(n.href));
+---
+<Base title={Astro.props.title} lang="it">
+  <div class="shell">
+    <aside class="admin-nav">
+      <a href="/admin" class="brand"><Logo height={20} /></a>
+      <p class="portal">Omologazione fornitori</p>
+      <nav>
+        {nav.map((n) => <a href={n.href} aria-current={active(n) ? 'page' : undefined} download={n.download ? '' : undefined}>{n.label}</a>)}
+      </nav>
+      <div class="me">
+        <p>{auth?.kind === 'user' ? (auth.name || auth.email) : ''}<br /><small>{isAdmin ? 'Amministratore' : 'Utente Chromavis'}</small></p>
+        <Prefs showLang={false} />
+        <form method="post" action="/logout"><button class="btn ghost small" type="submit">Esci</button></form>
+      </div>
+    </aside>
+    <main class="content">
+      <slot />
+    </main>
+  </div>
+</Base>
+<style>
+  .shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+  .admin-nav { border-right: 1px solid var(--line); padding: 1.6rem 1.2rem; display: flex; flex-direction: column; gap: 1rem; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .brand { display: block; }
+  .portal { font-size: .78rem; letter-spacing: .18em; color: var(--muted); margin: 0 0 1rem; }
+  nav { display: flex; flex-direction: column; gap: .1rem; flex: 1; }
+  nav a { text-decoration: none; padding: .48rem .7rem; border-radius: var(--radius-s); color: var(--muted); border-left: 2px solid transparent; }
+  nav a:hover { color: var(--text); background: var(--surface); }
+  nav a[aria-current='page'] { color: var(--text); border-left-color: var(--pigment); background: var(--surface); }
+  .me { border-top: 1px solid var(--line); padding-top: 1rem; display: flex; flex-direction: column; gap: .8rem; font-size: .9rem; }
+  .me p { margin: 0; word-break: break-all; }
+  .content { padding: 2rem clamp(1rem, 3vw, 2.8rem) 4rem; min-width: 0; }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+    .admin-nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    nav { flex-direction: row; flex-wrap: wrap; }
+  }
+</style>

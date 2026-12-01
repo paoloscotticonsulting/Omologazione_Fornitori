@@ -1,0 +1,15 @@
+---
+interface Props { height?: number; class?: string }
+const { height = 28, class: cls = '' } = Astro.props;
+---
+<span class={`logo ${cls}`} style={`--h:${height}px`}>
+  <img class="logo-w" src="/logo-white.png" alt="Chromavis" />
+  <img class="logo-b" src="/logo-black.png" alt="" aria-hidden="true" />
+</span>
+<style>
+  .logo { display: inline-block; height: var(--h); line-height: 0; }
+  .logo img { height: 100%; width: auto; }
+  .logo-b { display: none; }
+  :global(:root[data-theme='light']) .logo-w { display: none; }
+  :global(:root[data-theme='light']) .logo-b { display: inline; }
+</style>

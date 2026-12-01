@@ -1,0 +1,74 @@
+---
+interface Props {
+  s: any; contacts: string[]; types: any[]; sections: any[]; errors: string[]; disabled?: boolean;
+}
+const { s, contacts, types, sections, errors, disabled = false } = Astro.props;
+const sel = new Set(String(s.sections ?? '').split(',').filter(Boolean));
+---
+{errors.length > 0 && <div class="notice bad" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+<fieldset disabled={disabled} class="sf">
+  <div class="grid2">
+    <div class="field">
+      <label for="name">Ragione sociale</label>
+      <input id="name" name="name" type="text" required maxlength="200" value={s.name ?? ''} />
+    </div>
+    <div class="field">
+      <label for="type_id">Tipologia fornitore</label>
+      <select id="type_id" name="type_id">
+        <option value="">Seleziona…</option>
+        {types.map((t) => <option value={t.id} selected={t.id === s.type_id}>{t.label}{t.active ? '' : ' (disattivata)'}</option>)}
+      </select>
+    </div>
+    <div class="field">
+      <label for="email1">E-mail di accesso</label>
+      <input id="email1" name="email1" type="email" required value={contacts[0] ?? ''} />
+    </div>
+    <div class="field">
+      <label for="email2">Seconda e-mail di accesso <small>(facoltativa)</small></label>
+      <input id="email2" name="email2" type="email" value={contacts[1] ?? ''} />
+    </div>
+    <div class="field">
+      <span class="lab">Lingua del questionario</span>
+      <div class="checks">
+        <label><input type="radio" name="lang" value="it" checked={(s.lang ?? 'it') === 'it'} /> Italiano</label>
+        <label><input type="radio" name="lang" value="en" checked={s.lang === 'en'} /> Inglese</label>
+      </div>
+    </div>
+    <div class="field">
+      <span class="lab">Stato di codifica</span>
+      <div class="checks">
+        <label><input type="radio" name="coded" value="0" checked={!s.coded} /> Non codificato</label>
+        <label><input type="radio" name="coded" value="1" checked={!!s.coded} /> Codificato</label>
+      </div>
+      <div class="oracle" data-oracle>
+        <label for="oracle_code">Codice fornitore Oracle</label>
+        <input id="oracle_code" name="oracle_code" type="text" maxlength="30" value={s.oracle_code ?? ''} />
+      </div>
+    </div>
+  </div>
+  <div class="field">
+    <span class="lab">Sezioni del questionario</span>
+    <div class="checks">
+      {sections.map((x) => <label><input type="checkbox" name="sections" value={x.code} checked={sel.has(x.code)} /> {x.code} <small>{x.label_it}</small></label>)}
+    </div>
+  </div>
+  <div class="field">
+    <label for="notes">Note interne <small>(non visibili al fornitore)</small></label>
+    <textarea id="notes" name="notes" maxlength="4000">{s.notes ?? ''}</textarea>
+  </div>
+</fieldset>
+<script>
+  const sync = () => {
+    const coded = document.querySelector<HTMLInputElement>('input[name=coded]:checked')?.value === '1';
+    const box = document.querySelector<HTMLElement>('[data-oracle]');
+    if (box) { box.hidden = !coded; box.querySelector('input')!.required = coded; }
+  };
+  document.querySelectorAll('input[name=coded]').forEach((r) => r.addEventListener('change', sync));
+  sync();
+</script>
+<style>
+  .sf { border: 0; padding: 0; margin: 0; }
+  .lab { display: block; font-size: .92rem; margin-bottom: .45rem; }
+  .oracle { margin-top: .8rem; max-width: 260px; }
+  .checks small { color: var(--muted); }
+</style>

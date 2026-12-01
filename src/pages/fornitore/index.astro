@@ -1,0 +1,84 @@
+---
+import Supplier from '../../layouts/Supplier.astro';
+import { loadSupplierContext, isAnswered, sLabel, progressOf } from '../../lib/questionnaire';
+import { t } from '../../lib/i18n';
+import { statusLabel, EDITABLE, type Status } from '../../lib/status';
+import { first } from '../../lib/db';
+
+const auth = Astro.locals.auth!;
+if (auth.kind !== 'supplier') return Astro.redirect('/login');
+const ctx = await loadSupplierContext(auth.supplierId);
+if (!ctx) return Astro.redirect('/login');
+const { supplier, items, answers, files, visible } = ctx;
+const lang = Astro.locals.lang;
+const editable = EDITABLE.includes(supplier.status as Status);
+const progress = progressOf(items, visible, answers, files);
+
+// avanzamento per sezione: le "tessere" della palette
+const tops = new Map<string, { label: string; tot: number; ok: number }>();
+for (const it of items) {
+  if (!tops.has(it.top.code)) tops.set(it.top.code, { label: sLabel(it.top, ctx.lang), tot: 0, ok: 0 });
+  if (!visible.has(it.q.code) || !it.q.required) continue;
+  const s = tops.get(it.top.code)!;
+  s.tot++;
+  if (isAnswered(it.q, answers.get(it.q.code), files.get(it.q.code))) s.ok++;
+}
+const lastNote = supplier.status === 'integrazione'
+  ? await first<any>(`SELECT note FROM status_history WHERE supplier_id = ? AND to_status = 'integrazione' ORDER BY id DESC LIMIT 1`, supplier.id)
+  : null;
+const justSent = Astro.url.searchParams.has('inviato');
+---
+<Supplier company={supplier.name}>
+  <section class="intro">
+    <h1>{t(lang, 'welcome')}, {supplier.name}</h1>
+    {justSent && <p class="notice ok" role="status">{t(lang, 'submit_done')}</p>}
+    {lastNote?.note && <div class="notice warn"><p><strong>{t(lang, 'integration_note')}</strong></p><p>{lastNote.note}</p></div>}
+    <p class="lead">{t(lang, 'intro')}</p>
+    <p>{t(lang, 'intro_steps')}</p>
+    <p class="notice">{t(lang, 'validity_note')}</p>
+  </section>
+
+  <section class="status">
+    <div class="spread">
+      <div>
+        <p class="muted">{t(lang, 'status')}</p>
+        <p class={`badge st-${supplier.status}`}>{statusLabel(supplier.status, lang)}</p>
+      </div>
+      <div class="pct">
+        <p class="muted">{t(lang, 'progress')}</p>
+        <p class="big">{progress}%</p>
+      </div>
+    </div>
+    <ol class="palette" aria-label={t(lang, 'sections')}>
+      {[...tops.entries()].map(([code, s]) => {
+        const p = s.tot ? Math.round((s.ok / s.tot) * 100) : 100;
+        return (
+          <li style={`--p:${p}%`}>
+            <a href={`/fornitore/questionario#sec-${code}`}>
+              <span class="swatch" aria-hidden="true"></span>
+              <span class="name">{s.label}</span>
+              <span class="n">{s.ok}/{s.tot}</span>
+            </a>
+          </li>
+        );
+      })}
+    </ol>
+    <a class="btn" href="/fornitore/questionario">{editable ? t(lang, 'open_q') : t(lang, 'view_q')}</a>
+  </section>
+</Supplier>
+<style>
+  .intro { max-width: 760px; margin-bottom: 2.5rem; }
+  .intro h1 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 400; margin-bottom: 1.2rem; }
+  .lead { font-size: 1.1rem; }
+  .status { border-top: 1px solid var(--line); padding-top: 1.8rem; }
+  .status .muted { margin: 0 0 .3rem; font-size: .9rem; }
+  .pct { text-align: right; }
+  .big { font-size: 2.6rem; font-weight: 300; line-height: 1; margin: 0; }
+  .palette { list-style: none; padding: 0; margin: 2rem 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1rem; }
+  .palette a { display: block; text-decoration: none; }
+  .swatch { display: block; aspect-ratio: 1.6; border-radius: var(--radius-m); border: 1px solid var(--line);
+    background: linear-gradient(to top, var(--pigment) var(--p), var(--surface) var(--p)); margin-bottom: .55rem; transition: transform .15s; }
+  .palette a:hover .swatch { transform: translateY(-2px); }
+  .name { display: block; font-size: .95rem; line-height: 1.3; }
+  .n { font-size: .85rem; color: var(--muted); }
+</style>

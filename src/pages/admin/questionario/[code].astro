@@ -1,0 +1,192 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import CondEditor from '../../../components/CondEditor.astro';
+import { adminOrNull, str } from '../../../lib/admin';
+import { all, first, run } from '../../../lib/db';
+import { QUESTION_TYPES, parseOptions } from '../../../lib/questionnaire';
+import { parseConds } from '../../../lib/conditions';
+import { readConds } from '../../../lib/condForm';
+import { buildOptions, optionsToText, questionsOfTop, renumber, topMap } from '../../../lib/qadmin';
+
+if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
+const isNew = Astro.params.code === 'nuova';
+const sections = await all<any>('SELECT * FROM sections ORDER BY sort');
+const tm = await topMap();
+let q: any = isNew
+  ? { code: '', section_code: Astro.url.searchParams.get('sezione') || 'FIN', type: 'yesno', required: 0, show_it: 1, show_en: 1, tags: '', conditions: '[]', requires_expiry: 0, options: null }
+  : await first<any>('SELECT * FROM questions WHERE code = ?', Astro.params.code);
+if (!q) return Astro.redirect('/admin/questionario');
+const errors: string[] = [];
+let after = '';
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const type = String(fd.get('type'));
+  const sectionCode = String(fd.get('section_code'));
+  const code = isNew ? str(fd, 'code', 20).toUpperCase() : q.code;
+  const conds = readConds(fd).filter((c) => c.q !== code);
+  after = String(fd.get('after') ?? '');
+  const v = {
+    section_code: sectionCode, group_label: str(fd, 'group_label', 300) || null, type,
+    text_it: str(fd, 'text_it', 4000), help_it: str(fd, 'help_it', 4000) || null,
+    text_en: str(fd, 'text_en', 4000) || null, help_en: str(fd, 'help_en', 4000) || null,
+    options: buildOptions(type, fd), default_value: str(fd, 'default_value', 500) || null,
+    required: fd.get('required') ? 1 : 0, show_it: fd.get('show_it') ? 1 : 0, show_en: fd.get('show_en') ? 1 : 0,
+    tags: str(fd, 'tags', 200).toUpperCase().split(/[\s,;]+/).filter(Boolean).join(','),
+    conditions: conds, requires_expiry: type === 'file' && fd.get('requires_expiry') ? 1 : 0,
+  };
+  if (!(type in QUESTION_TYPES)) errors.push('Tipo di domanda non valido.');
+  if (!sections.some((s) => s.code === sectionCode)) errors.push('Sezione non valida.');
+  if (!v.text_it) errors.push('Il testo italiano della domanda è obbligatorio.');
+  if (isNew && !/^[A-Z]+-[A-Z0-9]{1,8}$/.test(code)) errors.push('Il codice deve avere la forma SEZIONE-NUMERO, ad esempio FIN-120.');
+  if (isNew && (await first('SELECT 1 FROM questions WHERE code = ?', code))) errors.push(`Il codice ${code} esiste già.`);
+  if (type === 'select' && !v.options?.options?.length) errors.push('Inserisci almeno un valore dell’elenco.');
+  if ((type === 'contacts' && !v.options?.roles?.length) || (type === 'fields' && !v.options?.fields?.length)) errors.push('Inserisci almeno una riga nelle opzioni.');
+  if (v.options?.pattern) { try { new RegExp(v.options.pattern); } catch { errors.push('L’espressione di validazione non è valida.'); } }
+  for (const c of conds) if (!(await first('SELECT 1 FROM questions WHERE code = ?', c.q))) errors.push(`La condizione fa riferimento a una domanda inesistente (${c.q}).`);
+
+  if (!errors.length) {
+    const top = tm.get(sectionCode)!;
+    const optJson = v.options ? JSON.stringify(v.options) : null;
+    const condJson = conds.length ? JSON.stringify(conds) : null;
+    if (isNew) {
+      const list = await questionsOfTop(top);
+      const ref = list.find((x) => x.code === after);
+      const sort = ref ? ref.sort + 5 : (list.at(-1)?.sort ?? 0) + 10;
+      await run(`INSERT INTO questions (code, section_code, group_label, sort, type, text_it, help_it, text_en, help_en, options, default_value, required, show_it, show_en, tags, conditions, requires_expiry)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, v.section_code, v.group_label, sort, v.type, v.text_it, v.help_it, v.text_en, v.help_en,
+        optJson, v.default_value, v.required, v.show_it, v.show_en, v.tags, condJson, v.requires_expiry);
+    } else {
+      await run(`UPDATE questions SET section_code=?, group_label=?, type=?, text_it=?, help_it=?, text_en=?, help_en=?, options=?, default_value=?, required=?, show_it=?, show_en=?, tags=?, conditions=?, requires_expiry=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+        v.section_code, v.group_label, v.type, v.text_it, v.help_it, v.text_en, v.help_en, optJson, v.default_value, v.required, v.show_it, v.show_en, v.tags, condJson, v.requires_expiry, q.id);
+      const oldTop = tm.get(q.section_code);
+      if (oldTop && oldTop !== top) await renumber(oldTop);
+    }
+    await renumber(top);
+    return Astro.redirect(`/admin/questionario?sezione=${top}&ok=1#${code}`);
+  }
+  q = { ...q, ...v, code, options: v.options, conditions: JSON.stringify(conds) };
+}
+
+const opts = parseOptions(q.options);
+const allQs = (await all<any>('SELECT code, text_it, section_code FROM questions ORDER BY section_code, sort'))
+  .map((x) => ({ code: x.code, label: x.text_it.length > 70 ? x.text_it.slice(0, 67) + '…' : x.text_it, top: tm.get(x.section_code) }));
+const sameTop = isNew ? (await questionsOfTop(tm.get(q.section_code) ?? 'FIN')) : [];
+const nextCode = isNew && !q.code ? (() => {
+  const top = tm.get(q.section_code) ?? 'FIN';
+  const nums = allQs.filter((x) => x.code.startsWith(top + '-')).map((x) => Number(x.code.split('-')[1]) || 0);
+  return `${top}-${String(Math.max(0, ...nums) + 1).padStart(3, '0')}`;
+})() : q.code;
+---
+<Admin title={isNew ? 'Nuova domanda' : `Domanda ${q.code}`}>
+  <p><a href={`/admin/questionario?sezione=${tm.get(q.section_code)}`}>Questionario</a></p>
+  <h1>{isNew ? 'Nuova domanda' : `Domanda ${q.code}`}</h1>
+  {errors.length > 0 && <div class="notice bad" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
+  <form method="post" class="qedit">
+    <section class="panel">
+      <div class="grid2">
+        <div class="field">
+          <label for="code">Codice</label>
+          <input id="code" name="code" type="text" value={nextCode} readonly={!isNew} maxlength="20" />
+          {isNew && <p class="hint">Il codice identifica la domanda nelle condizioni e nelle risposte: non si può cambiare dopo il salvataggio.</p>}
+        </div>
+        <div class="field">
+          <label for="section_code">Sezione</label>
+          <select id="section_code" name="section_code">
+            {sections.map((s) => <option value={s.code} selected={s.code === q.section_code}>{s.parent_code ? `${s.parent_code} › ` : ''}{s.code} {s.label_it}</option>)}
+          </select>
+        </div>
+        <div class="field">
+          <label for="type">Tipo di risposta</label>
+          <select id="type" name="type">{Object.entries(QUESTION_TYPES).map(([k, l]) => <option value={k} selected={k === q.type}>{l}</option>)}</select>
+        </div>
+        {isNew && (
+          <div class="field">
+            <label for="after">Posizione</label>
+            <select id="after" name="after">
+              <option value="">In fondo alla sezione</option>
+              {sameTop.map((x) => <option value={x.code} selected={x.code === after}>Dopo {x.code} {x.text_it.slice(0, 60)}</option>)}
+            </select>
+          </div>
+        )}
+      </div>
+      <div class="field">
+        <label for="group_label">Intestazione di gruppo <small>(facoltativa, es. «Domande riferite alla sola fornitura di servizi in appalto»)</small></label>
+        <input id="group_label" name="group_label" type="text" value={q.group_label ?? ''} />
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Testi</h2>
+      <div class="field"><label for="text_it">Domanda in italiano</label><textarea id="text_it" name="text_it" required>{q.text_it ?? ''}</textarea></div>
+      <div class="field"><label for="help_it">Testo informativo in italiano <small>(mostrato con l’icona ?)</small></label><textarea id="help_it" name="help_it">{q.help_it ?? ''}</textarea></div>
+      <details>
+        <summary>Testi in inglese</summary>
+        <p class="hint">Da compilare nella seconda fase. Finché sono vuoti, i fornitori in inglese vedono il testo italiano.</p>
+        <div class="field"><label for="text_en">Domanda in inglese</label><textarea id="text_en" name="text_en">{q.text_en ?? ''}</textarea></div>
+        <div class="field"><label for="help_en">Testo informativo in inglese</label><textarea id="help_en" name="help_en">{q.help_en ?? ''}</textarea></div>
+      </details>
+    </section>
+
+    <section class="panel">
+      <h2>Regole</h2>
+      <div class="checks">
+        <label><input type="checkbox" name="required" value="1" checked={!!q.required} /> Obbligatoria</label>
+        <label><input type="checkbox" name="show_it" value="1" checked={!!q.show_it} /> Mostra ai fornitori IT</label>
+        <label><input type="checkbox" name="show_en" value="1" checked={!!q.show_en} /> Mostra ai fornitori EN</label>
+        <label data-only="file"><input type="checkbox" name="requires_expiry" value="1" checked={!!q.requires_expiry} /> Chiedi la data di scadenza dell’allegato</label>
+      </div>
+      <div class="grid2 mt">
+        <div class="field">
+          <label for="tags">Solo per le tipologie con etichetta <small>(es. MATPRIME, SERVIZI; vuoto = tutti)</small></label>
+          <input id="tags" name="tags" type="text" value={q.tags ?? ''} />
+        </div>
+        <div class="field" data-only="text textarea number email select">
+          <label for="default_value">Valore precompilato</label>
+          <input id="default_value" name="default_value" type="text" value={q.default_value ?? ''} />
+        </div>
+      </div>
+      <div class="field" data-only="select contacts fields">
+        <label for="options">Opzioni <small data-hint="select">un valore per riga</small><small data-hint="contacts">una funzione per riga; aggiungi * per renderla obbligatoria</small><small data-hint="fields">un campo per riga</small></label>
+        <textarea id="options" name="options">{optionsToText(q.type, opts)}</textarea>
+        <label data-only="fields" class="inline"><input type="checkbox" name="numeric" value="1" checked={!!opts.numeric} /> Solo numeri</label>
+      </div>
+      <div class="grid2" data-only="text">
+        <div class="field"><label for="pattern">Validazione (espressione regolare)</label><input id="pattern" name="pattern" type="text" value={opts.pattern ?? ''} placeholder="^\d{9}$" /></div>
+        <div class="field"><label for="patternMsg">Messaggio se non valida</label><input id="patternMsg" name="patternMsg" type="text" value={opts.patternMsg ?? ''} /></div>
+      </div>
+      <div class="grid2" data-only="acknowledge">
+        <div class="field"><label for="doc_it">Documento da scaricare (IT)</label><input id="doc_it" name="doc_it" type="text" value={opts.doc_it ?? ''} placeholder="/docs/documento.pdf" /></div>
+        <div class="field"><label for="doc_en">Documento da scaricare (EN)</label><input id="doc_en" name="doc_en" type="text" value={opts.doc_en ?? ''} /></div>
+        <div class="field"><label for="label_it">Testo della conferma (IT)</label><input id="label_it" name="label_it" type="text" value={opts.label_it ?? ''} /></div>
+        <div class="field"><label for="label_en">Testo della conferma (EN)</label><input id="label_en" name="label_en" type="text" value={opts.label_en ?? ''} /></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Visibile se</h2>
+      <p class="hint">Usa le condizioni per aprire la domanda solo in base a una risposta precedente, ad esempio «se SÌ carica il certificato». Per nascondere un intero gruppo di domande usa le condizioni della sottosezione in <a href="/admin/sezioni">Sezioni</a>.</p>
+      <CondEditor conds={parseConds(q.conditions)} questions={allQs.filter((x) => x.code !== q.code)} />
+    </section>
+
+    <div class="row">
+      <button class="btn" type="submit">Salva domanda</button>
+      <a class="btn ghost" href={`/admin/questionario?sezione=${tm.get(q.section_code)}`}>Annulla</a>
+    </div>
+  </form>
+</Admin>
+<script>
+  const typeSel = document.getElementById('type') as HTMLSelectElement;
+  const sync = () => {
+    document.querySelectorAll<HTMLElement>('[data-only]').forEach((el) => (el.hidden = !el.dataset.only!.split(' ').includes(typeSel.value)));
+    document.querySelectorAll<HTMLElement>('[data-hint]').forEach((el) => (el.hidden = el.dataset.hint !== typeSel.value));
+  };
+  typeSel.addEventListener('change', sync);
+  sync();
+</script>
+<style>
+  .mt { margin-top: 1rem; }
+  details summary { cursor: pointer; margin-bottom: .8rem; }
+  .inline { display: inline-flex; gap: .45rem; align-items: center; margin-top: .5rem; }
+  label small { color: var(--muted); }
+</style>

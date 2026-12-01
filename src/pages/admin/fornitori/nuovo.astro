@@ -1,0 +1,45 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import SupplierForm from '../../../components/SupplierForm.astro';
+import { adminOrNull } from '../../../lib/admin';
+import { run } from '../../../lib/db';
+import { formRefs, parseSupplierForm } from '../../../lib/supplierForm';
+import { ensureFolder } from '../../../lib/suppliers';
+
+const me = adminOrNull(Astro);
+if (!me) return Astro.redirect('/admin?err=perm');
+const { types, sections } = await formRefs();
+let s: any = { lang: 'it', coded: 0, sections: sections.map((x) => x.code).join(',') };
+let contacts: string[] = [];
+let errors: string[] = [];
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const r = await parseSupplierForm(fd, null);
+  s = r.values; contacts = r.emails; errors = r.errors;
+  if (!errors.length) {
+    const v = r.values;
+    const ins = await run(
+      `INSERT INTO suppliers (name, lang, type_id, coded, oracle_code, sections, notes, status, created_by) VALUES (?,?,?,?,?,?,?, 'da_invitare', ?)`,
+      v.name, v.lang, v.type_id, v.coded, v.oracle_code, v.sections, v.notes, me.email);
+    const id = Number(ins.meta.last_row_id);
+    for (const [i, e] of r.emails.entries()) await run('INSERT INTO supplier_contacts (supplier_id, email, position) VALUES (?,?,?)', id, e, i + 1);
+    await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?, NULL, 'da_invitare', 'Fornitore inserito', ?)`, id, me.email);
+    let msg = 'creato';
+    try { await ensureFolder(id); } catch (e) { console.error('folder', e); msg = 'creato_nofolder'; }
+    return Astro.redirect(`/admin/fornitori/${id}?ok=${msg}`);
+  }
+}
+---
+<Admin title="Nuovo fornitore">
+  <p><a href="/admin">Cruscotto</a></p>
+  <h1>Nuovo fornitore</h1>
+  <form method="post" class="panel">
+    <SupplierForm s={s} contacts={contacts} types={types} sections={sections} errors={errors} />
+    <div class="row">
+      <button class="btn" type="submit">Salva fornitore</button>
+      <a class="btn ghost" href="/admin">Annulla</a>
+    </div>
+  </form>
+  {types.length === 0 && <p class="notice warn">Non ci sono ancora tipologie fornitore: puoi aggiungerle in <a href="/admin/tipologie">Tipologie fornitore</a>.</p>}
+</Admin>

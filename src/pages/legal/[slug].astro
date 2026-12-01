@@ -1,0 +1,5 @@
+---
+// Vecchi indirizzi: tutto è nella pagina unica «Note legali e privacy»
+const anchors: Record<string, string> = { privacy: '#privacy', cookie: '#cookie' };
+return Astro.redirect(`/legal/note-legali${anchors[Astro.params.slug ?? ''] ?? ''}`, 301);
+---

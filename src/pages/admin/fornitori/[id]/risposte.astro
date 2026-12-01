@@ -1,0 +1,76 @@
+---
+import Admin from '../../../../layouts/Admin.astro';
+import { loadSupplierContext, qText, sLabel, displayValue } from '../../../../lib/questionnaire';
+import { statusLabel } from '../../../../lib/status';
+import { fmtDate } from '../../../../lib/admin';
+
+if (Astro.locals.auth?.kind !== 'user') return Astro.redirect('/login');
+const id = Number(Astro.params.id);
+const ctx = await loadSupplierContext(id);
+if (!ctx) return Astro.redirect('/admin');
+const { supplier, items, answers, files, visible, lang } = ctx;
+const today = new Date().toISOString().slice(0, 10);
+const showHidden = Astro.url.searchParams.has('tutte');
+let lastTop = '', lastSub = '';
+---
+<Admin title={`Risposte – ${supplier.name}`}>
+  <p class="no-print"><a href={`/admin/fornitori/${id}`}>{supplier.name}</a></p>
+  <div class="spread">
+    <div>
+      <h1>Risposte al questionario</h1>
+      <p class="muted">{supplier.name}, stato {statusLabel(supplier.status).toLowerCase()}, completamento {supplier.progress}%{supplier.submitted_at ? `, inviato il ${fmtDate(supplier.submitted_at)}` : ''}</p>
+    </div>
+    <div class="row no-print">
+      <a class="btn ghost small" href={showHidden ? '?' : '?tutte'}>{showHidden ? 'Solo domande pertinenti' : 'Includi domande non pertinenti'}</a>
+      <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>Esporta Excel</a>
+      <button class="btn small" type="button" onclick="window.print()">Stampa o salva PDF</button>
+    </div>
+  </div>
+  <p class="muted small">Le domande non pertinenti sono quelle che le condizioni hanno nascosto al fornitore (ad esempio la sezione Ambiente per chi è certificato ISO 14001).</p>
+  <table class="data answers">
+    <tbody>
+      {items.filter((it) => showHidden || visible.has(it.q.code)).map((it) => {
+        const q = it.q;
+        const headTop = it.top.code !== lastTop; lastTop = it.top.code;
+        const subCode = it.section.parent_code ? it.section.code : '';
+        const headSub = subCode && subCode !== lastSub; lastSub = subCode;
+        const v = displayValue(q, answers.get(q.code), 'it');
+        const fl = files.get(q.code) ?? [];
+        return (
+          <>
+            {headTop && <tr class="th"><th colspan="3"><h2>{sLabel(it.top, 'it')}</h2></th></tr>}
+            {headSub && <tr class="th"><th colspan="3"><h3>{sLabel(it.section, 'it')}</h3></th></tr>}
+            <tr class:list={[{ hid: !visible.has(q.code) }]}>
+              <td class="code">{q.code}</td>
+              <td class="qt">{qText(q, lang)}{q.required ? <small class="muted"> (obbligatoria)</small> : null}</td>
+              <td class="val">
+                {v ? <span class="pre">{v}</span> : fl.length ? null : <span class="muted">—</span>}
+                {fl.length > 0 && (
+                  <ul>
+                    {fl.map((f) => (
+                      <li>
+                        <a href={`/api/file/${f.id}`}>{f.name}</a>
+                        {f.expiry_date && <small class={f.expiry_date < today ? 'exp bad' : 'exp'}> scad. {fmtDate(f.expiry_date)}</small>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </td>
+            </tr>
+          </>
+        );
+      })}
+    </tbody>
+  </table>
+</Admin>
+<style>
+  .answers td.code { width: 90px; color: var(--muted); font-size: .85rem; white-space: nowrap; }
+  .answers td.qt { width: 50%; }
+  .answers .pre { white-space: pre-line; }
+  .answers tr.th th { border-bottom: 0; padding-top: 1.6rem; color: var(--text); }
+  .answers tr.th h2, .answers tr.th h3 { margin: 0; }
+  .answers tr.hid td { opacity: .45; }
+  .answers ul { margin: 0; padding-left: 1rem; }
+  .exp.bad { color: var(--bad); }
+  .small { font-size: .88rem; }
+</style>
