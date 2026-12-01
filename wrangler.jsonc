@@ -14,7 +14,7 @@
   ],
   "vars": {
     // Casella di servizio Microsoft 365 da cui partono OTP e inviti
-    "MAIL_SENDER": "noreply.analytics@chromavis.com",
+    "MAIL_SENDER": "procurement@chromavis.com",
     // App registration Entra ID (login personale Chromavis + Graph per mail e SharePoint)
     "ENTRA_TENANT_ID": "",
     "ENTRA_CLIENT_ID": "",
