@@ -16,12 +16,12 @@
     // Casella di servizio Microsoft 365 da cui partono OTP e inviti
     "MAIL_SENDER": "procurement@chromavis.com",
     // App registration Entra ID (login personale Chromavis + Graph per mail e SharePoint)
-    "ENTRA_TENANT_ID": "",
-    "ENTRA_CLIENT_ID": "",
+    "ENTRA_TENANT_ID": "09fddab0-fa60-42c0-8c0b-f15f16de085a",
+    "ENTRA_CLIENT_ID": "c8248eb7-09c6-4b11-8ed8-d9bdacf70189",
     // SharePoint: ID del sito (Graph) e, facoltativo, ID della raccolta documenti
-    "SP_SITE_ID": "",
+    "SP_SITE_ID": "chromavis.sharepoint.com,bcfb3331-45c9-4f02-bbe1-3189167c79dc,d02a4525-5e0b-47be-be4a-1c576f80917e",
     "SP_DRIVE_ID": "",
-    "SP_BASE_FOLDER": "Omologazione Fornitori",
+    "SP_BASE_FOLDER": "General/Omologazione Fornitori",
     // Parametri di accesso
     "OTP_TTL_MIN": "10",
     "OTP_MAX_ATTEMPTS": "5",
