@@ -7,8 +7,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "omologazione",
-      "database_id": "DA-COMPILARE-dopo-wrangler-d1-create",
+      "database_name": "omologazione-fornitori",
+      "database_id": "e4283524-873c-4b8a-8bb4-e39bdeca6f3f",
       "migrations_dir": "migrations"
     }
   ],
