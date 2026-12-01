@@ -15,7 +15,14 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
   const saved = (() => { try { return JSON.parse(cookies.get('omf_oidc')?.value ?? ''); } catch { return null; } })();
   cookies.delete('omf_oidc', { path: '/auth/microsoft' });
   const code = url.searchParams.get('code');
-  if (!saved || !code || url.searchParams.get('state') !== saved.state) return redirect('/login?err=ms');
+  if (url.searchParams.get('error')) {
+    console.warn('ms login: errore da Microsoft', url.searchParams.get('error'), url.searchParams.get('error_description'));
+    return redirect('/login?err=ms');
+  }
+  if (!saved || !code || url.searchParams.get('state') !== saved.state) {
+    console.warn('ms login: cookie di stato mancante o non corrispondente');
+    return redirect('/login?err=ms');
+  }
 
   // Il token arriva direttamente dall'endpoint Microsoft via TLS con client secret:
   // le verifiche su audience, tenant, nonce e scadenza sono sufficienti (OIDC Core 3.1.3.7)
@@ -31,12 +38,21 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
   const tok: any = await r.json();
   const claims = decodeJwt(tok.id_token);
   if (claims.aud !== c.clientId || claims.tid !== c.tenantId || claims.nonce !== saved.nonce || claims.exp * 1000 < Date.now()) {
+    console.warn('ms login: token non valido', { aud: claims.aud, tid: claims.tid, nonceOk: claims.nonce === saved.nonce });
     return redirect('/login?err=ms');
   }
-  const email = normalizeEmail(claims.preferred_username || claims.email || claims.upn);
-  const user = await first<any>('SELECT id, name FROM users WHERE email = ? AND active = 1', email);
-  if (!user) return redirect('/login?err=ms');
-  const s = await createSession('user', user.id, email);
+  // Cerca per UPN e, se diverso, per indirizzo e-mail principale
+  const candidates = [...new Set([claims.preferred_username, claims.email, claims.upn].filter(Boolean).map(normalizeEmail))];
+  let user: any = null;
+  for (const e of candidates) {
+    user = await first<any>('SELECT id, name, email FROM users WHERE email = ? AND active = 1', e);
+    if (user) break;
+  }
+  if (!user) {
+    console.warn('ms login: utente non presente nella tabella users o disattivato', candidates);
+    return redirect('/login?err=ms');
+  }
+  const s = await createSession('user', user.id, user.email);
   setSessionCookie(cookies, s.token, s.expires, isSecure(url));
   await touchLogin('user', user.id);
   return redirect('/admin');
