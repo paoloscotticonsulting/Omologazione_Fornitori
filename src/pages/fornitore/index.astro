@@ -30,12 +30,20 @@ const justSent = Astro.url.searchParams.has('inviato');
 ---
 <Supplier company={supplier.name}>
   <section class="intro">
-    <h1>{t(lang, 'welcome')}, {supplier.name}</h1>
-    {justSent && <p class="notice ok" role="status">{t(lang, 'submit_done')}</p>}
-    {lastNote?.note && <div class="notice warn"><p><strong>{t(lang, 'integration_note')}</strong></p><p>{lastNote.note}</p></div>}
-    <p class="lead">{t(lang, 'intro')}</p>
-    <p>{t(lang, 'intro_steps')}</p>
-    <p class="notice">{t(lang, 'validity_note')}</p>
+    <div class="intro-text">
+      <h1>{t(lang, 'welcome')}, {supplier.name}</h1>
+      {justSent && <p class="notice ok" role="status">{t(lang, 'submit_done')}</p>}
+      {lastNote?.note && <div class="notice warn"><p><strong>{t(lang, 'integration_note')}</strong></p><p>{lastNote.note}</p></div>}
+      <p class="lead">{t(lang, 'intro')}</p>
+      <p>{t(lang, 'intro_steps')}</p>
+      <p class="notice">{t(lang, 'validity_note')}</p>
+    </div>
+    <figure class="intro-img">
+      <picture>
+        <source srcset="/sede-chromavis.webp" type="image/webp" />
+        <img src="/sede-chromavis.jpg" alt={lang === 'en' ? 'Chromavis headquarters' : 'La sede Chromavis'} width="1400" height="605" loading="eager" />
+      </picture>
+    </figure>
   </section>
 
   <section class="status">
@@ -67,7 +75,15 @@ const justSent = Astro.url.searchParams.has('inviato');
   </section>
 </Supplier>
 <style>
-  .intro { max-width: 760px; margin-bottom: 2.5rem; }
+  .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: 3rem; align-items: start; margin-bottom: 2.5rem; }
+  .intro-text { max-width: 760px; }
+  .intro-img { margin: .4rem 0 0; border-radius: var(--radius-m); overflow: hidden; aspect-ratio: 4 / 3.4; }
+  .intro-img picture { display: block; height: 100%; }
+  .intro-img img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 45% center; }
+  @media (max-width: 900px) {
+    .intro { grid-template-columns: 1fr; gap: 1.6rem; }
+    .intro-img { order: -1; aspect-ratio: 21 / 9; margin: 0; }
+  }
   .intro h1 { font-size: clamp(1.7rem, 3.4vw, 2.4rem); font-weight: 400; margin-bottom: 1.2rem; }
   .lead { font-size: 1.1rem; }
   .status { border-top: 1px solid var(--line); padding-top: 1.8rem; }
