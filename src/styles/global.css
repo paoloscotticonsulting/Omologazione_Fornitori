@@ -55,6 +55,9 @@ small, .muted { color: var(--muted); }
 :focus-visible { outline: 2px solid var(--pigment); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
+/* hidden vince sempre, anche su elementi con display impostato (griglie, flex) */
+[hidden] { display: none !important; }
+
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* ---------- form ---------- */
