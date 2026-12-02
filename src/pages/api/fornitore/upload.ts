@@ -2,14 +2,15 @@ import type { APIRoute } from 'astro';
 import { json } from '../../../lib/http';
 import { run } from '../../../lib/db';
 import { cfg } from '../../../lib/config';
-import { loadSupplierContext, refreshProgress } from '../../../lib/questionnaire';
+import { loadSupplierContext } from '../../../lib/questionnaire';
+import { refreshAndNotify } from '../../../lib/reviews';
 import { EDITABLE, type Status } from '../../../lib/status';
 import { ensureFolder, markStarted } from '../../../lib/suppliers';
 import { safeName, uploadFile } from '../../../lib/graph';
 
 const ALLOWED = /\.(pdf|jpe?g|png|docx?|xlsx?|zip)$/i;
 
-export const POST: APIRoute = async ({ request, locals }) => {
+export const POST: APIRoute = async ({ request, locals, url }) => {
   const auth = locals.auth;
   if (auth?.kind !== 'supplier') return json({ error: 'forbidden' }, 403);
   const en = locals.lang === 'en';
@@ -20,7 +21,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const code = String(fd?.get('code') ?? '');
   const file = fd?.get('file');
   const expiry = String(fd?.get('expiry') ?? '');
-  const item = ctx.items.find((i) => i.q.code === code && i.q.type === 'file');
+  const item = ctx.items.find((i) => i.q.code === code && i.q.type === 'file' && !ctx.locked.has(i.top.code));
   if (!item || !(file instanceof File) || !file.size) return json({ error: 'bad_request', message: en ? 'Choose a file.' : 'Scegli un file.' }, 400);
   if (file.size > cfg().maxUploadMb * 1024 * 1024) {
     return json({ error: 'too_big', message: en ? `Maximum size ${cfg().maxUploadMb} MB.` : `Dimensione massima ${cfg().maxUploadMb} MB.` }, 400);
@@ -42,7 +43,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       auth.supplierId, code, name, file.size, file.type, up.id, up.webUrl, item.q.requires_expiry ? expiry : (expiry || null), auth.email);
     await markStarted(auth.supplierId, auth.email);
     return json({
-      ok: true, progress: await refreshProgress(auth.supplierId),
+      ok: true, progress: await refreshAndNotify(auth.supplierId, url.origin),
       file: { id: Number(r.meta.last_row_id), name, expiry_date: item.q.requires_expiry ? expiry : null },
     });
   } catch (e) {

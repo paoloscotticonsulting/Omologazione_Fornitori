@@ -14,6 +14,7 @@
   --warn: #e6c27a;
   --bad: #ef9a8f;
   --info: #9fbfe6;
+  --orange: #f0a868;
   --radius-s: 4px;
   --radius-m: 8px;
   --shadow: none;
@@ -32,6 +33,7 @@
   --warn: #8a5a00;
   --bad: #b23a2c;
   --info: #2c5c94;
+  --orange: #b05f12;
   color-scheme: light;
 }
 
@@ -104,9 +106,23 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--pigment); widt
 .st-da_invitare { color: var(--muted); }
 .st-invitato, .st-in_compilazione { color: var(--info); }
 .st-inviato, .st-in_revisione { color: var(--pigment); }
-.st-integrazione { color: var(--warn); }
+.st-integrazione { color: var(--orange); }
 .st-approvato { color: var(--ok); }
+.st-approvato_deroga { color: var(--warn); }
 .st-respinto { color: var(--bad); }
+
+/* Valutazione delle sezioni: in corso azzurro, approvata verde, deroga gialla, non approvata rossa */
+.sv-corso { --sv: var(--info); }
+.sv-ok { --sv: var(--ok); }
+.sv-deroga { --sv: var(--warn); }
+.sv-no { --sv: var(--bad); }
+.secchips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.secchip {
+  display: inline-flex; align-items: center; gap: .35rem; font-size: .76rem; line-height: 1.4; white-space: nowrap;
+  padding: .08rem .45rem; border-radius: 999px; color: var(--sv); border: 1px solid var(--sv); text-decoration: none;
+}
+.secchip b { font-weight: 600; }
+.secchip::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--sv); }
 
 .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; min-width: 80px; }
 .bar > span { display: block; height: 100%; background: var(--pigment); }

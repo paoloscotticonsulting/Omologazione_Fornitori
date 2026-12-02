@@ -198,13 +198,37 @@ export async function loadSupplierContext(supplierId: number) {
   for (const it of items) if (it.q.default_value && !answers.has(it.q.code)) answers.set(it.q.code, it.q.default_value);
   const files = new Map<string, FileRow[]>();
   for (const f of await all<FileRow>(
-    'SELECT id, question_code, name, size, expiry_date, uploaded_at, sp_web_url FROM files WHERE supplier_id = ? AND deleted = 0 ORDER BY uploaded_at',
+    // Solo i documenti in vigore: esclusi archivio, rinnovi in verifica o rifiutati
+    `SELECT id, question_code, name, size, expiry_date, uploaded_at, sp_web_url FROM files WHERE supplier_id = ? AND deleted = 0 AND superseded = 0 AND (review_status IS NULL OR review_status = 'confermato') ORDER BY uploaded_at`,
     supplierId)) {
     if (!files.has(f.question_code)) files.set(f.question_code, []);
     files.get(f.question_code)!.push(f);
   }
   const visible = computeVisible(items, answers, files);
-  return { supplier, snap, lang, items, answers, files, visible };
+  const reviews = new Map<string, SectionReview>();
+  for (const r of await all<SectionReview>('SELECT * FROM section_reviews WHERE supplier_id = ?', supplierId)) reviews.set(r.section_code, r);
+  /** Sezioni già valutate: non più modificabili dal fornitore finché Chromavis non le riapre */
+  const locked = new Set([...reviews.values()].filter((r) => r.outcome).map((r) => r.section_code));
+  return { supplier, snap, lang, items, answers, files, visible, reviews, locked };
+}
+
+export interface SectionReview {
+  supplier_id: number; section_code: string; progress: number; outcome: string | null; note: string | null;
+  reviewer: string | null; reviewed_at: string | null; notified_at: string | null;
+}
+
+/** Percentuale di domande obbligatorie completate per ogni sezione principale */
+export function sectionProgress(items: Item[], visible: Set<string>, answers: Map<string, string>, files: Map<string, FileRow[]>) {
+  const out = new Map<string, { label: string; tot: number; ok: number; pct: number }>();
+  for (const it of items) {
+    if (!out.has(it.top.code)) out.set(it.top.code, { label: sLabel(it.top, 'it'), tot: 0, ok: 0, pct: 100 });
+    if (!visible.has(it.q.code) || !it.q.required) continue;
+    const s = out.get(it.top.code)!;
+    s.tot++;
+    if (isAnswered(it.q, answers.get(it.q.code), files.get(it.q.code))) s.ok++;
+  }
+  for (const s of out.values()) s.pct = s.tot ? Math.round((s.ok / s.tot) * 100) : 100;
+  return out;
 }
 
 export async function refreshProgress(supplierId: number) {
@@ -212,6 +236,10 @@ export async function refreshProgress(supplierId: number) {
   if (!ctx) return 0;
   const p = progressOf(ctx.items, ctx.visible, ctx.answers, ctx.files);
   await run('UPDATE suppliers SET progress = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', p, supplierId);
+  for (const [code, s] of sectionProgress(ctx.items, ctx.visible, ctx.answers, ctx.files)) {
+    await run(`INSERT INTO section_reviews (supplier_id, section_code, progress) VALUES (?,?,?)
+      ON CONFLICT(supplier_id, section_code) DO UPDATE SET progress = excluded.progress`, supplierId, code, s.pct);
+  }
   return p;
 }
 

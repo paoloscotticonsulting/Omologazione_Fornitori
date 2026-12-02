@@ -4,6 +4,7 @@ interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
   MAIL_SENDER: string;
+  PORTAL_URL: string;
   ENTRA_TENANT_ID: string;
   ENTRA_CLIENT_ID: string;
   ENTRA_CLIENT_SECRET: string;

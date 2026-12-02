@@ -1,11 +1,12 @@
 import type { APIRoute } from 'astro';
 import { json } from '../../../lib/http';
 import { run } from '../../../lib/db';
-import { loadSupplierContext, refreshProgress } from '../../../lib/questionnaire';
+import { loadSupplierContext } from '../../../lib/questionnaire';
+import { refreshAndNotify } from '../../../lib/reviews';
 import { EDITABLE, type Status } from '../../../lib/status';
 import { markStarted } from '../../../lib/suppliers';
 
-export const POST: APIRoute = async ({ request, locals }) => {
+export const POST: APIRoute = async ({ request, locals, url }) => {
   const auth = locals.auth;
   if (auth?.kind !== 'supplier') return json({ error: 'forbidden' }, 403);
   const ctx = await loadSupplierContext(auth.supplierId);
@@ -14,7 +15,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
   const answers = body?.answers;
   if (!answers || typeof answers !== 'object') return json({ error: 'bad_request' }, 400);
 
-  const allowed = new Map(ctx.items.map((i) => [i.q.code, i.q]));
+  // Le sezioni già valutate non sono più modificabili
+  const allowed = new Map(ctx.items.filter((i) => !ctx.locked.has(i.top.code)).map((i) => [i.q.code, i.q]));
   const stmts = [];
   for (const [code, raw] of Object.entries(answers)) {
     const q = allowed.get(code);
@@ -31,5 +33,5 @@ export const POST: APIRoute = async ({ request, locals }) => {
       ON CONFLICT(supplier_id, question_code) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP`, ...p);
   }
   if (stmts.length) await markStarted(auth.supplierId, auth.email);
-  return json({ ok: true, saved: stmts.length, progress: await refreshProgress(auth.supplierId) });
+  return json({ ok: true, saved: stmts.length, progress: await refreshAndNotify(auth.supplierId, url.origin) });
 };

@@ -9,10 +9,11 @@ interface Props {
   files: Map<string, FileRow[]>;
   qLang: Lang;              // lingua del questionario (del fornitore)
   editable: boolean;
+  locked?: Set<string>;      // sezioni già valutate da Chromavis: sola lettura
   mode: 'supplier' | 'preview';
   maxMb: number;
 }
-const { items, answers, files, qLang, editable, mode, maxMb } = Astro.props;
+const { items, answers, files, qLang, editable, mode, maxMb, locked = new Set<string>() } = Astro.props;
 const ui = Astro.locals.lang;
 const d = dictFor(ui);
 
@@ -60,6 +61,7 @@ const i18n = {
       <section class="sec" id={`sec-${t.top.code}`} data-sec={t.top.code}>
         <h2>{sLabel(t.top, qLang)}</h2>
         {ti === 0 && <p class="notice">{dictFor(qLang).validity_note}</p>}
+        {locked.has(t.top.code) && <p class="notice ok">{dictFor(qLang).section_locked}</p>}
         {t.blocks.map((b) => (
           <div class="blk" data-sconds={b.sub ? JSON.stringify(b.sub.conditions) : '[]'}>
             {b.sub && <h3 class="subh">{sLabel(b.sub, qLang)}</h3>}
@@ -70,7 +72,8 @@ const i18n = {
               const val = answers.get(q.code) ?? (q.default_value ?? '');
               const help = qHelp(q, qLang);
               const hid = `h_${q.code}`;
-              const dis = !editable;
+              const secEditable = editable && !locked.has(t.top.code);
+              const dis = !secEditable;
               const child = isChild(it);
               return (
                 <div class:list={['q', { child }]} id={`q-${q.code}`} data-code={q.code} data-type={q.type}
@@ -151,11 +154,11 @@ const i18n = {
                           <li data-file-id={f.id} class={f.expiry_date && f.expiry_date < today ? 'expired' : ''}>
                             <a href={`/api/file/${f.id}`}>{f.name}</a>
                             {f.expiry_date && <span class="exp">{d.expiry}: {fmtDate(f.expiry_date)}</span>}
-                            {editable && mode === 'supplier' && <button type="button" class="btn ghost small rm">{d.remove}</button>}
+                            {secEditable && mode === 'supplier' && <button type="button" class="btn ghost small rm">{d.remove}</button>}
                           </li>
                         ))}
                       </ul>
-                      {editable && (
+                      {secEditable && (
                         <div class="upl">
                           <input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.zip" aria-label={d.file_choose} />
                           {!!q.requires_expiry && <label class="expl">{d.expiry}<input type="date" class="expd" min={today} /></label>}

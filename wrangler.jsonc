@@ -3,6 +3,9 @@
   "name": "omologazione-fornitori",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Entry personalizzato: richieste web (Astro) + controllo giornaliero delle scadenze
+  "main": "./src/worker.ts",
+  "triggers": { "crons": ["0 6 * * *"] },
   "observability": { "enabled": true },
   "d1_databases": [
     {
@@ -14,6 +17,8 @@
   ],
   "vars": {
     // Casella di servizio Microsoft 365 da cui partono OTP e inviti
+    // Indirizzo pubblico del portale, usato nei link delle mail inviate dal controllo giornaliero
+    "PORTAL_URL": "https://omologazione-fornitori.paolo-scotti.workers.dev",
     "MAIL_SENDER": "procurement@chromavis.com",
     // App registration Entra ID (login personale Chromavis + Graph per mail e SharePoint)
     "ENTRA_TENANT_ID": "09fddab0-fa60-42c0-8c0b-f15f16de085a",

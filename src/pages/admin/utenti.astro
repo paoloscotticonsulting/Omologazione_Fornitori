@@ -7,6 +7,12 @@ import { all, first, run } from '../../lib/db';
 const me = adminOrNull(Astro);
 if (!me) return Astro.redirect('/admin?err=perm');
 let msg = '', bad = false;
+const tops = await all<any>('SELECT code, label_it FROM sections WHERE parent_code IS NULL AND active = 1 ORDER BY sort');
+const topCodes = new Set(tops.map((s) => s.code));
+async function saveSections(userId: number, fd: FormData) {
+  await run('DELETE FROM user_sections WHERE user_id = ?', userId);
+  for (const c of new Set(fd.getAll('sec').map(String))) if (topCodes.has(c)) await run('INSERT INTO user_sections (user_id, section_code) VALUES (?,?)', userId, c);
+}
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   const action = String(fd.get('action'));
@@ -14,7 +20,11 @@ if (Astro.request.method === 'POST') {
     const email = normalizeEmail(fd.get('email'));
     if (!isEmail(email)) { msg = 'Inserisci un indirizzo e-mail valido.'; bad = true; }
     else if (await first('SELECT 1 FROM users WHERE email = ?', email)) { msg = 'L’utente è già presente.'; bad = true; }
-    else { await run('INSERT INTO users (email, name, is_admin) VALUES (?,?,?)', email, str(fd, 'name', 120) || null, fd.get('is_admin') ? 1 : 0); msg = 'Utente aggiunto.'; }
+    else {
+      const r = await run('INSERT INTO users (email, name, is_admin) VALUES (?,?,?)', email, str(fd, 'name', 120) || null, fd.get('is_admin') ? 1 : 0);
+      await saveSections(Number(r.meta.last_row_id), fd);
+      msg = 'Utente aggiunto.';
+    }
   } else {
     const id = Number(fd.get('id'));
     const u = await first<any>('SELECT * FROM users WHERE id = ?', id);
@@ -22,20 +32,32 @@ if (Astro.request.method === 'POST') {
     if (u && u.is_admin && u.active && (!isAdmin || !active) && (await adminCount()) <= 1) { msg = 'Deve restare almeno un amministratore attivo.'; bad = true; }
     else if (u) {
       await run('UPDATE users SET name = ?, is_admin = ?, active = ? WHERE id = ?', str(fd, 'name', 120) || null, isAdmin, active, id);
+      await saveSections(id, fd);
       if (!active) await run(`DELETE FROM sessions WHERE kind = 'user' AND subject_id = ?`, id);
       msg = 'Utente salvato.';
     }
   }
 }
 const users = await all<any>('SELECT * FROM users ORDER BY active DESC, email');
+const resp = new Map<number, Set<string>>();
+for (const r of await all<any>('SELECT user_id, section_code FROM user_sections')) {
+  if (!resp.has(r.user_id)) resp.set(r.user_id, new Set());
+  resp.get(r.user_id)!.add(r.section_code);
+}
+const uncovered = tops.filter((s) => !users.some((u) => u.active && resp.get(u.id)?.has(s.code)));
 ---
 <Admin title="Utenti e ruoli">
   <h1>Utenti e ruoli</h1>
   <p>Solo le persone in questo elenco possono entrare con l’account Microsoft. Gli amministratori gestiscono fornitori, questionario e utenti; gli altri utenti consultano cruscotto, risposte, statistiche ed export, prendono in carico i questionari e possono richiedere integrazioni.</p>
+  <p>I <strong>responsabili di sezione</strong> ricevono la mail quando un fornitore completa la loro sezione e la valutano: Approvato, Approvato con deroga o Non approvato. Gli amministratori possono valutare qualsiasi sezione. Se una sezione non ha responsabili, la mail arriva agli amministratori.</p>
+  {uncovered.length > 0 && <p class="notice warn">Sezioni senza responsabile: {uncovered.map((s) => `${s.code} (${s.label_it})`).join(', ')}.</p>}
   {msg && <p class:list={['notice', { bad }]} role="status">{msg}</p>}
   <div class="scroll-x">
     <table class="data">
-      <thead><tr><th>E-mail</th><th>Nome</th><th>Amministratore</th><th>Attivo</th><th>Ultimo accesso</th><th></th></tr></thead>
+      <thead>
+        <tr><th rowspan="2">E-mail</th><th rowspan="2">Nome</th><th rowspan="2">Admin</th><th rowspan="2">Attivo</th><th colspan={tops.length} class="grp">Responsabile di sezione</th><th rowspan="2">Ultimo accesso</th><th rowspan="2"></th></tr>
+        <tr>{tops.map((s) => <th class="sc" title={s.label_it}>{s.code}</th>)}</tr>
+      </thead>
       <tbody>
         {users.map((u) => (
           <tr>
@@ -43,6 +65,7 @@ const users = await all<any>('SELECT * FROM users ORDER BY active DESC, email');
             <td><input form={`u${u.id}`} name="name" type="text" value={u.name ?? ''} /></td>
             <td><input form={`u${u.id}`} name="is_admin" type="checkbox" value="1" checked={!!u.is_admin} aria-label="Amministratore" /></td>
             <td><input form={`u${u.id}`} name="active" type="checkbox" value="1" checked={!!u.active} aria-label="Attivo" /></td>
+            {tops.map((s) => <td class="sc"><input form={`u${u.id}`} name="sec" type="checkbox" value={s.code} checked={!!resp.get(u.id)?.has(s.code)} aria-label={`Responsabile ${s.label_it}`} /></td>)}
             <td>{fmtDateTime(u.last_login) || '—'}</td>
             <td><form method="post" id={`u${u.id}`}><input type="hidden" name="action" value="save" /><input type="hidden" name="id" value={u.id} /><button class="btn ghost small">Salva</button></form></td>
           </tr>
@@ -58,7 +81,16 @@ const users = await all<any>('SELECT * FROM users ORDER BY active DESC, email');
       <div class="field"><label for="name">Nome e cognome</label><input id="name" name="name" type="text" /></div>
     </div>
     <div class="checks field"><label><input type="checkbox" name="is_admin" value="1" /> Amministratore</label></div>
+    <div class="field">
+      <span class="lab">Responsabile delle sezioni</span>
+      <div class="checks">{tops.map((s) => <label><input type="checkbox" name="sec" value={s.code} /> {s.code} <small class="muted">{s.label_it}</small></label>)}</div>
+    </div>
     <button class="btn" type="submit">Aggiungi utente</button>
   </form>
 </Admin>
-<style>.add { margin-top: 1.6rem; }</style>
+<style>
+  .add { margin-top: 1.6rem; }
+  .lab { display: block; font-size: .92rem; margin-bottom: .45rem; }
+  th.grp { text-align: center; border-bottom: 0; }
+  th.sc, td.sc { text-align: center; padding-left: .35rem; padding-right: .35rem; }
+</style>

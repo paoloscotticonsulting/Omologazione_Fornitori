@@ -6,12 +6,16 @@ import { t, dictFor } from '../lib/i18n';
 import { cfg } from '../lib/config';
 
 const auth = Astro.locals.auth;
-if (auth?.kind === 'user') return Astro.redirect('/admin');
-if (auth?.kind === 'supplier') return Astro.redirect('/fornitore');
+const nextQ = Astro.url.searchParams.get('next') ?? '';
+if (auth?.kind === 'user') return Astro.redirect(/^\/admin(\/|$|\?)/.test(nextQ) ? nextQ : '/admin');
+if (auth?.kind === 'supplier') return Astro.redirect(/^\/fornitore(\/|$|\?)/.test(nextQ) ? nextQ : '/fornitore');
 
 const lang = Astro.locals.lang;
 const d = dictFor(lang);
 const err = Astro.url.searchParams.get('err');
+// pagina a cui tornare dopo l'accesso (link nelle mail)
+const nextRaw = Astro.url.searchParams.get('next') ?? '';
+const next = /^\/(fornitore|admin)(\/|$|\?)/.test(nextRaw) && !nextRaw.startsWith('//') ? nextRaw : '';
 const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, locked: d.err_locked, generic: d.err_generic, sent: d.sent_generic, unauthorized: d.err_unauthorized, rate: d.err_rate };
 ---
 <Base>
@@ -51,7 +55,7 @@ const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, loc
 
       <div class="or"><span>{t(lang, 'login_or')}</span></div>
 
-      <a class="btn ghost block ms" href="/auth/microsoft/login">
+      <a class="btn ghost block ms" href={next.startsWith('/admin') ? `/auth/microsoft/login?next=${encodeURIComponent(next)}` : '/auth/microsoft/login'}>
         <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true"><rect width="10" height="10" fill="#f25022"/><rect x="11" width="10" height="10" fill="#7fba00"/><rect y="11" width="10" height="10" fill="#00a4ef"/><rect x="11" y="11" width="10" height="10" fill="#ffb900"/></svg>
         {t(lang, 'login_ms')}
       </a>
@@ -66,7 +70,7 @@ const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, loc
       </footer>
     </div>
   </main>
-  <script is:inline define:vars={{ msgs, hintTpl: d.login_code_hint, ttl: cfg().otpTtlMin }}>
+  <script is:inline define:vars={{ msgs, hintTpl: d.login_code_hint, ttl: cfg().otpTtlMin, next }}>
     const $ = (s) => document.querySelector(s);
     const msg = $('#msg');
     let email = '';
@@ -97,7 +101,7 @@ const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, loc
       e.preventDefault();
       const code = $('#code').value.replace(/\D/g, '');
       if (code.length !== 6) return say(msgs.code, true);
-      const r = await post('/api/auth/otp-verify', { email, code });
+      const r = await post('/api/auth/otp-verify', { email, code, next });
       if (r.ok) return (location.href = r.redirect || '/fornitore');
       say(msgs[r.error] || msgs.generic, true);
     });

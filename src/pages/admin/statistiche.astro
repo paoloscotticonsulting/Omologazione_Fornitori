@@ -21,8 +21,16 @@ const bySection = await all<any>(
   `SELECT value code, COUNT(*) n FROM suppliers, json_each('["' || REPLACE(sections, ',', '","') || '"]') WHERE sections <> '' GROUP BY value`);
 const expiring = await all<any>(
   `SELECT f.id, f.name, f.expiry_date, f.question_code, s.id sid, s.name sname FROM files f JOIN suppliers s ON s.id = f.supplier_id
-   WHERE f.deleted = 0 AND f.expiry_date IS NOT NULL AND f.expiry_date <= date('now','+90 days') ORDER BY f.expiry_date LIMIT 200`);
+   WHERE f.deleted = 0 AND f.superseded = 0 AND (f.review_status IS NULL OR f.review_status = 'confermato') AND f.expiry_date IS NOT NULL AND f.expiry_date <= date('now','+90 days') ORDER BY f.expiry_date LIMIT 200`);
 const today = new Date().toISOString().slice(0, 10);
+const secEval = await all<any>(
+  `SELECT sec.code, sec.label_it,
+     SUM(CASE WHEN r.outcome IS NULL AND r.progress = 100 AND s.status <> 'da_invitare' THEN 1 ELSE 0 END) da_valutare,
+     SUM(CASE WHEN r.outcome = 'approvato' THEN 1 ELSE 0 END) ok,
+     SUM(CASE WHEN r.outcome = 'deroga' THEN 1 ELSE 0 END) deroga,
+     SUM(CASE WHEN r.outcome = 'non_approvato' THEN 1 ELSE 0 END) no
+   FROM sections sec LEFT JOIN section_reviews r ON r.section_code = sec.code LEFT JOIN suppliers s ON s.id = r.supplier_id
+   WHERE sec.parent_code IS NULL GROUP BY sec.code ORDER BY sec.sort`);
 const avgProgress = await first<any>(`SELECT AVG(progress) p FROM suppliers WHERE status IN ('invitato','in_compilazione','integrazione')`);
 const max = (arr: any[]) => Math.max(1, ...arr.map((x) => x.n));
 const days = (v: number | null) => (v == null ? '—' : `${Math.round(v)} gg`);
@@ -31,7 +39,7 @@ const days = (v: number | null) => (v == null ? '—' : `${Math.round(v)} gg`);
   <h1>Statistiche</h1>
   <div class="kpis">
     <div><span class="n">{total}</span><span>Fornitori nel portale</span></div>
-    <div><span class="n">{byStatus.get('approvato') ?? 0}</span><span>Omologazioni approvate</span></div>
+    <div><span class="n">{(byStatus.get('approvato') ?? 0) + (byStatus.get('approvato_deroga') ?? 0)}</span><span>Omologazioni approvate, di cui {byStatus.get('approvato_deroga') ?? 0} con deroga</span></div>
     <div><span class="n">{(byStatus.get('inviato') ?? 0) + (byStatus.get('in_revisione') ?? 0)}</span><span>Da valutare</span></div>
     <div><span class="n">{days(times?.fill)}</span><span>Tempo medio di compilazione, dall’invito all’invio</span></div>
     <div><span class="n">{days(times?.review)}</span><span>Tempo medio di valutazione, dall’invio alla chiusura</span></div>
@@ -67,6 +75,17 @@ const days = (v: number | null) => (v == null ? '—' : `${Math.round(v)} gg`);
       {bySection.map((r) => <div class="hb"><span>{r.code}</span><div class="track"><span style={`width:${(r.n / max(bySection)) * 100}%`}></span></div><b>{r.n}</b></div>)}
     </section>
   </div>
+
+  <section class="panel">
+    <h2>Valutazioni per sezione</h2>
+    <div class="scroll-x"><table class="data">
+      <thead><tr><th>Sezione</th><th>Da valutare (complete al 100%)</th><th>Approvate</th><th>Con deroga</th><th>Non approvate</th></tr></thead>
+      <tbody>{secEval.map((r) => (
+        <tr><td>{r.code} <small class="muted">{r.label_it}</small></td><td><span class="secchip sv-corso">{r.da_valutare ?? 0}</span></td>
+        <td><span class="secchip sv-ok">{r.ok ?? 0}</span></td><td><span class="secchip sv-deroga">{r.deroga ?? 0}</span></td><td><span class="secchip sv-no">{r.no ?? 0}</span></td></tr>
+      ))}</tbody>
+    </table></div>
+  </section>
 
   <section class="panel">
     <h2>Documenti scaduti o in scadenza entro 90 giorni</h2>

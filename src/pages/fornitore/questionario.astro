@@ -16,7 +16,7 @@ const editable = EDITABLE.includes(ctx.supplier.status as Status);
 <Supplier company={ctx.supplier.name} title={t(lang, 'open_q')}>
   <p class="no-print back"><a href="/fornitore">{t(lang, 'back_intro')}</a></p>
   {!editable && <p class="notice">{t(lang, 'readonly')}</p>}
-  <QuestionForm items={ctx.items} answers={ctx.answers} files={ctx.files} qLang={ctx.lang} editable={editable} mode="supplier" maxMb={cfg().maxUploadMb}>
+  <QuestionForm items={ctx.items} answers={ctx.answers} files={ctx.files} qLang={ctx.lang} editable={editable} locked={ctx.locked} mode="supplier" maxMb={cfg().maxUploadMb}>
     {editable && (
       <div class="submit no-print">
         <div class="notice bad" id="qf-result" hidden role="alert"></div>

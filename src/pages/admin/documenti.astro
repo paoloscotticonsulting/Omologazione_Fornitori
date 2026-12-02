@@ -1,0 +1,168 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { all } from '../../lib/db';
+import { CURRENT_FILE } from '../../lib/files';
+import { fmtDate, fmtDateTime, str } from '../../lib/admin';
+import { sectionsOfUser } from '../../lib/reviews';
+import { canReviewFile, confirmRenewal, daysLeft, docInfo, rejectRenewal, runRenewalReminders, todayIso } from '../../lib/renewals';
+
+const auth = Astro.locals.auth;
+if (auth?.kind !== 'user') return Astro.redirect('/login');
+const sp = Astro.url.searchParams;
+let msg = '', bad = false;
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action') ?? '');
+  const id = Number(fd.get('id'));
+  const note = str(fd, 'note', 2000);
+  if (action === 'run') {
+    if (!auth.isAdmin) { msg = 'Funzione riservata agli amministratori.'; bad = true; }
+    else {
+      const r = await runRenewalReminders(Astro.url.origin);
+      msg = r.documents ? `Controllo eseguito: avvisati ${r.suppliers} fornitori per ${r.documents} documenti e ${r.reviewers} responsabili.` : 'Controllo eseguito: nessun nuovo avviso da inviare oggi.';
+    }
+  } else if (action === 'confirm' || action === 'reject') {
+    if (!(await canReviewFile(auth, id))) { msg = 'Non sei responsabile della sezione di questo documento.'; bad = true; }
+    else if (action === 'reject' && !note) { msg = 'Per rifiutare il documento scrivi il motivo: viene inviato al fornitore.'; bad = true; }
+    else {
+      const ok = action === 'confirm' ? await confirmRenewal(id, auth.email) : await rejectRenewal(id, note, auth.email, Astro.url.origin);
+      if (ok) return Astro.redirect(`/admin/documenti?${new URLSearchParams({ ...Object.fromEntries(sp), ok: action })}`);
+      msg = 'Il documento è già stato verificato.'; bad = true;
+    }
+  }
+}
+const okp = sp.get('ok');
+if (!msg && okp) msg = okp === 'confirm' ? 'Documento confermato: sostituisce la versione precedente.' : 'Documento rifiutato: il fornitore ha ricevuto la mail con il motivo.';
+
+const showAll = auth.isAdmin || sp.has('tutte');
+const mine = await sectionsOfUser(auth.userId);
+const supplierFilter = Number(sp.get('fornitore')) || null;
+const today = todayIso();
+
+// ------------------------------------------------------------------ rinnovi da verificare
+const pendingRaw = await all<any>(
+  `SELECT f.*, s.name AS supplier, s.snapshot_id, o.name AS old_name, o.expiry_date AS old_expiry, o.id AS old_id
+   FROM files f JOIN suppliers s ON s.id = f.supplier_id LEFT JOIN files o ON o.id = f.replaces_id
+   WHERE f.deleted = 0 AND f.review_status = 'da_verificare' ${supplierFilter ? 'AND f.supplier_id = ?' : ''}
+   ORDER BY f.uploaded_at`, ...(supplierFilter ? [supplierFilter] : []));
+const pending: any[] = [];
+for (const p of pendingRaw) {
+  const info = await docInfo(p.snapshot_id, p.question_code, 'it');
+  if (!showAll && !mine.has(info.section)) continue;
+  pending.push({ ...p, ...info, can: auth.isAdmin || mine.has(info.section) });
+}
+
+// ------------------------------------------------------------------ scadenze entro 90 giorni
+const expRaw = await all<any>(
+  `SELECT f.id, f.supplier_id, f.question_code, f.name, f.expiry_date, s.name AS supplier, s.snapshot_id,
+     (SELECT GROUP_CONCAT(stage, ',') FROM file_reminders r WHERE r.file_id = f.id) AS stages,
+     (SELECT n.review_status FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 ORDER BY n.id DESC LIMIT 1) AS renewal
+   FROM files f JOIN suppliers s ON s.id = f.supplier_id
+   WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND f.expiry_date <= date(?, '+90 days') ${supplierFilter ? 'AND f.supplier_id = ?' : ''}
+   ORDER BY f.expiry_date`, today, ...(supplierFilter ? [supplierFilter] : []));
+const expiring: any[] = [];
+for (const e of expRaw) {
+  const info = await docInfo(e.snapshot_id, e.question_code, 'it');
+  if (!showAll && !mine.has(info.section)) continue;
+  expiring.push({ ...e, ...info, days: daysLeft(e.expiry_date, today) });
+}
+const short = (s: string, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+const reminderText = (s: string | null) => (s ? s.split(',').map(Number).sort((a, b) => b - a).map((n) => (n === 0 ? 'scadenza' : `${n} gg`)).join(', ') : 'nessuno');
+const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.supplier ?? `n. ${supplierFilter}`) : '';
+---
+<Admin title="Rinnovi documenti">
+  <div class="spread">
+    <h1>Rinnovi documenti</h1>
+    {auth.isAdmin && (
+      <form method="post" class="no-print"><input type="hidden" name="action" value="run" />
+        <button class="btn ghost" type="submit" title="Normalmente il controllo parte da solo ogni mattina">Esegui ora il controllo scadenze</button>
+      </form>
+    )}
+  </div>
+  <p>Ogni mattina il portale controlla i documenti con scadenza e avvisa per mail il fornitore e i responsabili della sezione a 60, 30 e 7 giorni e il giorno della scadenza. Il fornitore carica la nuova versione dalla sua pagina Documenti; il responsabile della sezione la conferma o la rifiuta qui. Una volta confermata, la nuova versione sostituisce la precedente, che resta in archivio.</p>
+  {supplierFilter && <p class="notice">Filtrato sul fornitore {supplierName}. <a href="/admin/documenti">Mostra tutti</a></p>}
+  {!auth.isAdmin && (
+    <p class="muted small">{showAll ? <>Stai vedendo tutte le sezioni. <a href="/admin/documenti">Solo le mie sezioni</a></> : <>Stai vedendo solo le sezioni di cui sei responsabile{mine.size ? ` (${[...mine].join(', ')})` : ': nessuna assegnata'}. <a href="?tutte">Mostra tutte</a></>}</p>
+  )}
+  {msg && <p class:list={['notice', bad ? 'bad' : 'ok']} role="status">{msg}</p>}
+
+  <section class="panel">
+    <h2>Da verificare <span class="count">{pending.length}</span></h2>
+    {pending.length === 0 ? <p class="muted">Nessun documento rinnovato in attesa di verifica.</p> : (
+      <ul class="plist">
+        {pending.map((p) => (
+          <li class="pitem">
+            <div class="spread">
+              <div>
+                <a href={`/admin/fornitori/${p.supplier_id}`}><strong>{p.supplier}</strong></a>
+                <span class="muted">, sezione {p.section}, domanda {p.question_code}</span>
+                <p class="doc">{short(p.label)}</p>
+              </div>
+              <small class="muted">Caricato il {fmtDateTime(p.uploaded_at)}</small>
+            </div>
+            <div class="versions">
+              <div><span class="vlab">Nuova versione</span><a href={`/api/file/${p.id}`}>{p.name}</a><span>scadenza <strong>{fmtDate(p.expiry_date) || '—'}</strong></span></div>
+              <div class="old"><span class="vlab">Versione in vigore</span>{p.old_id ? <><a href={`/api/file/${p.old_id}`}>{p.old_name}</a><span>scadenza {fmtDate(p.old_expiry) || '—'}</span></> : '—'}</div>
+            </div>
+            {p.can && (
+              <form method="post" class="rform" data-confirm>
+                <input type="hidden" name="id" value={p.id} />
+                <input type="text" name="note" maxlength="2000" placeholder="Motivo del rifiuto (obbligatorio per rifiutare, viene inviato al fornitore)" aria-label="Motivo del rifiuto" />
+                <button class="btn ok small" name="action" value="confirm">Conferma</button>
+                <button class="btn no small" name="action" value="reject">Rifiuta</button>
+              </form>
+            )}
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+
+  <section class="panel">
+    <h2>Scaduti e in scadenza entro 90 giorni <span class="count">{expiring.length}</span></h2>
+    {expiring.length === 0 ? <p class="muted">Nessun documento in scadenza.</p> : (
+      <div class="scroll-x"><table class="data">
+        <thead><tr><th>Scadenza</th><th>Fornitore</th><th>Documento</th><th>File</th><th>Avvisi inviati</th><th>Rinnovo</th></tr></thead>
+        <tbody>{expiring.map((e) => (
+          <tr>
+            <td class={e.days < 0 ? 'bad' : e.days <= 30 ? 'warn' : ''}><strong>{fmtDate(e.expiry_date)}</strong><br /><small>{e.days < 0 ? `scaduto da ${-e.days} gg` : e.days === 0 ? 'scade oggi' : `tra ${e.days} gg`}</small></td>
+            <td><a href={`/admin/fornitori/${e.supplier_id}`}>{e.supplier}</a><br /><small class="muted">{e.section}</small></td>
+            <td class="dcol">{short(e.label, 90)}</td>
+            <td><a href={`/api/file/${e.id}`}>{e.name}</a></td>
+            <td><small>{reminderText(e.stages)}</small></td>
+            <td>{e.renewal === 'da_verificare' ? <span class="secchip sv-corso">in verifica</span> : e.renewal === 'rifiutato' ? <span class="secchip sv-no">rifiutato</span> : <span class="muted">—</span>}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+    )}
+  </section>
+</Admin>
+<script>
+  document.querySelectorAll<HTMLFormElement>('form[data-confirm]').forEach((f) => f.addEventListener('submit', (e) => {
+    const b = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+    const note = f.querySelector<HTMLInputElement>('input[name=note]')!;
+    if (b?.value === 'reject' && !note.value.trim()) { e.preventDefault(); note.focus(); note.setCustomValidity('Scrivi il motivo del rifiuto'); note.reportValidity(); setTimeout(() => note.setCustomValidity(''), 2000); return; }
+    if (!confirm(b?.value === 'reject' ? 'Rifiutare il documento? Il fornitore riceverà la mail con il motivo.' : 'Confermare il documento? Sostituirà la versione in vigore.')) e.preventDefault();
+  }));
+</script>
+<style>
+  .count { display: inline-block; min-width: 1.6rem; text-align: center; font-size: .85rem; padding: .05rem .45rem; border-radius: 999px; background: var(--surface-2); vertical-align: middle; margin-left: .3rem; }
+  .plist { list-style: none; padding: 0; margin: 0; }
+  .pitem { padding: 1rem 0; border-top: 1px solid var(--line); }
+  .pitem:first-child { border-top: 0; padding-top: .2rem; }
+  .doc { margin: .3rem 0 0; }
+  .versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .6rem 1.4rem; margin: .8rem 0; font-size: .92rem; }
+  .versions > div { display: flex; flex-direction: column; gap: .15rem; }
+  .versions a { word-break: break-all; }
+  .vlab { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .old { color: var(--muted); }
+  .rform { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+  .rform input { flex: 1 1 320px; width: auto; }
+  .btn.ok { background: var(--ok); border-color: var(--ok); color: #000; }
+  .btn.no { background: var(--bad); border-color: var(--bad); color: #000; }
+  :global(:root[data-theme='light']) .btn.ok, :global(:root[data-theme='light']) .btn.no { color: #fff; }
+  td.bad { color: var(--bad); } td.warn { color: var(--warn); }
+  td.dcol { max-width: 360px; }
+  .small { font-size: .88rem; }
+</style>

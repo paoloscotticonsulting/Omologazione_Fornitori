@@ -2,12 +2,26 @@
 import Base from './Base.astro';
 import Logo from '../components/Logo.astro';
 import Prefs from '../components/Prefs.astro';
+import { all } from '../lib/db';
+import { sectionsOfUser } from '../lib/reviews';
+import { docInfo } from '../lib/renewals';
 interface Props { title: string }
 const auth = Astro.locals.auth;
 const isAdmin = auth?.kind === 'user' && auth.isAdmin;
 const path = Astro.url.pathname;
+// documenti rinnovati da verificare: tutti per gli admin, solo le proprie sezioni per i responsabili
+let pendingDocs = 0;
+if (auth?.kind === 'user') {
+  const rows = await all<any>(`SELECT f.question_code, s.snapshot_id FROM files f JOIN suppliers s ON s.id = f.supplier_id WHERE f.deleted = 0 AND f.review_status = 'da_verificare'`);
+  if (isAdmin) pendingDocs = rows.length;
+  else {
+    const mine = await sectionsOfUser(auth.userId);
+    for (const r of rows) if (mine.has((await docInfo(r.snapshot_id, r.question_code, 'it')).section)) pendingDocs++;
+  }
+}
 const nav = [
   { href: '/admin', label: 'Cruscotto', match: (p: string) => p === '/admin' || p.startsWith('/admin/fornitori') },
+  { href: '/admin/documenti', label: 'Rinnovi documenti', badge: pendingDocs },
   { href: '/admin/statistiche', label: 'Statistiche' },
   { href: '/admin/export', label: 'Export Excel', download: true },
   ...(isAdmin ? [
@@ -25,7 +39,7 @@ const active = (n: any) => (n.match ? n.match(path) : path.startsWith(n.href));
       <a href="/admin" class="brand"><Logo height={20} /></a>
       <p class="portal">Omologazione fornitori</p>
       <nav>
-        {nav.map((n) => <a href={n.href} aria-current={active(n) ? 'page' : undefined} download={n.download ? '' : undefined}>{n.label}</a>)}
+        {nav.map((n: any) => <a href={n.href} aria-current={active(n) ? 'page' : undefined} download={n.download ? '' : undefined}>{n.label}{n.badge ? <span class="nbadge" title="Documenti da verificare">{n.badge}</span> : null}</a>)}
       </nav>
       <div class="me">
         <p>{auth?.kind === 'user' ? (auth.name || auth.email) : ''}<br /><small>{isAdmin ? 'Amministratore' : 'Utente Chromavis'}</small></p>
@@ -46,6 +60,7 @@ const active = (n: any) => (n.match ? n.match(path) : path.startsWith(n.href));
   nav { display: flex; flex-direction: column; gap: .1rem; flex: 1; }
   nav a { text-decoration: none; padding: .48rem .7rem; border-radius: var(--radius-s); color: var(--muted); border-left: 2px solid transparent; }
   nav a:hover { color: var(--text); background: var(--surface); }
+  .nbadge { display: inline-block; margin-left: .45rem; min-width: 1.3rem; text-align: center; font-size: .75rem; padding: 0 .35rem; border-radius: 999px; background: var(--pigment); color: var(--pigment-ink); }
   nav a[aria-current='page'] { color: var(--text); border-left-color: var(--pigment); background: var(--surface); }
   .me { border-top: 1px solid var(--line); padding-top: 1rem; display: flex; flex-direction: column; gap: .8rem; font-size: .9rem; }
   .me p { margin: 0; word-break: break-all; }

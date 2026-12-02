@@ -4,6 +4,7 @@ import { loadSupplierContext, isAnswered, sLabel, progressOf } from '../../lib/q
 import { t } from '../../lib/i18n';
 import { statusLabel, EDITABLE, type Status } from '../../lib/status';
 import { first } from '../../lib/db';
+import { CURRENT_FILE } from '../../lib/files';
 
 const auth = Astro.locals.auth!;
 if (auth.kind !== 'supplier') return Astro.redirect('/login');
@@ -27,12 +28,18 @@ const lastNote = supplier.status === 'integrazione'
   ? await first<any>(`SELECT note FROM status_history WHERE supplier_id = ? AND to_status = 'integrazione' ORDER BY id DESC LIMIT 1`, supplier.id)
   : null;
 const justSent = Astro.url.searchParams.has('inviato');
+// documenti in vigore in scadenza entro 60 giorni o scaduti, senza un rinnovo già caricato
+const expiring = await first<{ n: number }>(
+  `SELECT COUNT(*) n FROM files f WHERE f.supplier_id = ? AND ${CURRENT_FILE} AND f.expiry_date IS NOT NULL
+   AND f.expiry_date <= date('now', '+60 days')
+   AND NOT EXISTS (SELECT 1 FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 AND n.review_status IN ('da_verificare', 'confermato'))`, supplier.id);
 ---
 <Supplier company={supplier.name}>
   <section class="intro">
     <div class="intro-text">
       <h1>{t(lang, 'welcome')}, {supplier.name}</h1>
       {justSent && <p class="notice ok" role="status">{t(lang, 'submit_done')}</p>}
+      {(expiring?.n ?? 0) > 0 && <p class="notice warn"><a href="/fornitore/documenti">{t(lang, 'docs_alert').replace('{n}', String(expiring!.n))}</a></p>}
       {lastNote?.note && <div class="notice warn"><p><strong>{t(lang, 'integration_note')}</strong></p><p>{lastNote.note}</p></div>}
       <p class="lead">{t(lang, 'intro')}</p>
       <p>{t(lang, 'intro_steps')}</p>
@@ -65,7 +72,7 @@ const justSent = Astro.url.searchParams.has('inviato');
             <a href={`/fornitore/questionario#sec-${code}`}>
               <span class="swatch" aria-hidden="true"></span>
               <span class="name">{s.label}</span>
-              <span class="n">{s.ok}/{s.tot}</span>
+              <span class="n">{s.ok}/{s.tot}{ctx.locked.has(code) && <>, {t(lang, 'section_reviewed').toLowerCase()}</>}</span>
             </a>
           </li>
         );

@@ -12,10 +12,10 @@ Portale Astro su Cloudflare Workers con database D1. Gli allegati vanno su Share
 
 ```bash
 npm install
-npx wrangler d1 create omologazione
+npx wrangler d1 create omologazione-fornitori
 ```
 
-Copia il `database_id` restituito in `wrangler.jsonc`, poi applica schema e dati iniziali:
+Il database `omologazione-fornitori` è già configurato in `wrangler.jsonc` (ID `e4283524-873c-4b8a-8bb4-e39bdeca6f3f`). Applica schema e dati iniziali:
 
 ```bash
 npm run db:migrate:remote
@@ -28,7 +28,7 @@ npm run db:migrate:remote
 - le 13 tipologie fornitore del procurement (RAW_MATERIALS ha l'etichetta `MATPRIME`, SUBCONTRACTORS l'etichetta `SUBCONTRACTOR`);
 - le 142 domande del questionario con i testi informativi.
 
-`migrations/0003_tipologie_e_certificati.sql` aggiorna i database inizializzati con la versione precedente del seed. Su un'installazione nuova non cambia nulla.
+`migrations/0005_rinnovo_documenti.sql` aggiunge versioni e verifica dei documenti rinnovati e lo storico degli avvisi. `migrations/0004_valutazione_sezioni.sql` aggiunge responsabili e valutazioni di sezione. `migrations/0003_tipologie_e_certificati.sql` aggiorna i database inizializzati con la versione precedente del seed. Su un'installazione nuova non cambia nulla.
 
 Il seed si rigenera con `python3 scripts/build_seed.py`, ma serve solo per l'installazione iniziale: dopo, le domande si gestiscono dall'area admin.
 
@@ -67,7 +67,8 @@ Le variabili si impostano in `wrangler.jsonc`:
 
 | Variabile | Descrizione |
 |---|---|
-| `MAIL_SENDER` | Casella mittente; oggi `noreply.analytics@chromavis.com`. È anche il riferimento indicato nelle note legali e privacy. |
+| `PORTAL_URL` | Indirizzo pubblico del portale (es. `https://omologazione-fornitori.<account>.workers.dev`), usato nei link delle mail del controllo giornaliero. |
+| `MAIL_SENDER` | Casella mittente; oggi `procurement@chromavis.com`. |
 | `ENTRA_TENANT_ID`, `ENTRA_CLIENT_ID` | Dati dell'app registration. |
 | `SP_SITE_ID` | ID del sito SharePoint. |
 | `SP_DRIVE_ID` | Facoltativo: una raccolta documenti diversa da quella predefinita del sito. |
@@ -111,6 +112,25 @@ Con `DEV_MAIL_LOG=1` il codice OTP compare nel terminale. Senza SharePoint confi
 - Gli amministratori gestiscono fornitori, questionario, sezioni, tipologie e utenti, e approvano o respingono.
 - Gli altri utenti consultano, esportano, prendono in carico e chiedono integrazioni.
 
+### Valutazione per sezione
+
+- In *Utenti e ruoli* ogni utente può essere flaggato come **responsabile** di una o più sezioni principali (FIN, CSR, HR, HSE, REG, QA, LEGAL).
+- Quando un fornitore completa una sezione al 100% (domande obbligatorie visibili), parte una mail ai responsabili di quella sezione con il link alla valutazione. Se la sezione non ha responsabili, la mail va agli amministratori. La mail parte una sola volta, e di nuovo solo dopo una riapertura.
+- I responsabili della sezione e gli amministratori la valutano dalla pagina *Risposte e valutazione*: **Approvato**, **Approvato con deroga**, **Non approvato**. La nota è obbligatoria per deroga e non approvazione.
+- Una sezione valutata non è più modificabile dal fornitore. **Riapri al fornitore** annulla la valutazione, rimette il fornitore in «Richiesta integrazione» e gli invia la nota per mail.
+- Quando tutte le sezioni assegnate sono valutate, l'esito del fornitore si calcola da solo: almeno una sezione non approvata → **Non approvato**; altrimenti almeno una con deroga → **Approvato con deroga**; altrimenti **Approvato**.
+- Nel cruscotto, accanto alla barra di avanzamento, ogni sezione mostra la percentuale e il colore dell'esito: azzurro in corso, verde approvata, giallo con deroga, rosso non approvata.
+
+### Rinnovo dei documenti in scadenza
+
+- Ogni mattina alle 7 (cron `0 6 * * *` UTC in `wrangler.jsonc`, gestito da `src/worker.ts`) il portale controlla i documenti in vigore con data di scadenza.
+- A **60, 30 e 7 giorni** dalla scadenza e **il giorno della scadenza** manda una mail al fornitore (nella sua lingua) con l'elenco dei documenti da rinnovare, e una mail ai responsabili della sezione a cui appartiene ogni documento (agli amministratori se la sezione non ha responsabili). Ogni soglia viene inviata una sola volta; se un giorno il controllo non parte, recupera al giorno successivo.
+- I link delle mail del controllo usano `PORTAL_URL` (in `wrangler.jsonc`): **va compilato** con l'indirizzo pubblico del portale, altrimenti gli avvisi non partono.
+- Il fornitore, dalla pagina **Documenti**, vede tutti i suoi documenti con lo stato (valido, in scadenza, scaduto) e carica la nuova versione con la nuova data. Funziona sempre, anche con il questionario chiuso o le sezioni già valutate.
+- La nuova versione resta **da verificare**: il responsabile riceve la mail e la conferma o la rifiuta da *Admin › Rinnovi documenti*. Confermata, sostituisce la precedente, che resta in archivio; rifiutata, il fornitore riceve il motivo per mail e può ricaricarla. La valutazione della sezione non cambia.
+- Un documento scaduto e non rinnovato viene solo segnalato: badge rosso nel cruscotto, elenco nella pagina *Rinnovi documenti*. L'esito dell'omologazione non cambia.
+- Gli amministratori possono lanciare il controllo a mano con **Esegui ora il controllo scadenze**. In locale si prova con `curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=0+6+*+*+*"` (wrangler dev con `--test-scheduled`).
+
 ### Stati
 
 | Stato | Quando |
@@ -121,7 +141,7 @@ Con `DEV_MAIL_LOG=1` il codice OTP compare nel terminale. Senza SharePoint confi
 | Inviato | Il fornitore ha inviato il questionario. |
 | In revisione | Un utente Chromavis lo ha preso in carico. |
 | Richiesta integrazione | Riaperto da Chromavis; la nota viene inviata per e-mail al fornitore. |
-| Approvato / Respinto | Valutazione conclusa. |
+| Approvato / Approvato con deroga / Non approvato | Calcolato in automatico quando tutte le sezioni sono valutate. |
 
 Dopo l'invio il fornitore non può più modificare le risposte: solo un utente Chromavis può riaprire il questionario.
 

@@ -72,3 +72,96 @@ export async function mailIntegration(to: string[], supplierName: string, note: 
     ${button(login, 'Apri il portale')}
     <p>Cordiali saluti,<br>Ufficio Acquisti Chromavis</p>`, lang));
 }
+
+/** Avviso interno ai responsabili: una sezione è completa e va valutata */
+export async function mailSectionReady(to: string[], supplierName: string, sectionLabel: string, link: string, origin: string) {
+  await sendMail(to, `Omologazione ${supplierName}: sezione ${sectionLabel} da valutare`, layout(origin, `
+    <p>Il fornitore <strong>${escapeHtml(supplierName)}</strong> ha completato la sezione <strong>${escapeHtml(sectionLabel)}</strong> del questionario di omologazione.</p>
+    <p>Come responsabile della sezione, ti chiediamo di controllare le risposte e i documenti allegati e di indicare l’esito: Approvato, Approvato con deroga o Non approvato.</p>
+    ${button(link, 'Valuta la sezione')}
+    <p>Una volta valutata, la sezione non sarà più modificabile dal fornitore, salvo riapertura.</p>`, 'it'));
+}
+
+// ------------------------------------------------------------------ rinnovo documenti
+
+export interface DocLine { supplier?: string; doc: string; file: string; expiry: string; days: number }
+
+const fmt = (d: string) => d.slice(0, 10).split('-').reverse().join('/');
+const gg = (n: number, lang: Lang) => (lang === 'en' ? (n === 1 ? '1 day' : `${n} days`) : n === 1 ? '1 giorno' : `${n} giorni`);
+const when = (days: number, lang: Lang) =>
+  days < 0 ? (lang === 'en' ? `expired ${gg(-days, lang)} ago` : `scaduto da ${gg(-days, lang)}`)
+    : days === 0 ? (lang === 'en' ? 'expires today' : 'scade oggi')
+      : (lang === 'en' ? `expires in ${gg(days, lang)}` : `scade tra ${gg(days, lang)}`);
+
+function docTable(rows: DocLine[], lang: Lang, withSupplier = false) {
+  const th = (s: string) => `<th align="left" style="padding:6px 8px;border-bottom:1px solid #ddd;font-size:13px;color:#555">${s}</th>`;
+  const td = (s: string, color = '#000') => `<td style="padding:6px 8px;border-bottom:1px solid #eee;font-size:13px;color:${color};vertical-align:top">${s}</td>`;
+  const h = lang === 'en' ? ['Document', 'File', 'Expiry'] : ['Documento', 'File', 'Scadenza'];
+  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin:16px 0">
+    <tr>${withSupplier ? th('Fornitore') : ''}${th(h[0])}${th(h[1])}${th(h[2])}</tr>
+    ${rows.map((r) => `<tr>${withSupplier ? td(escapeHtml(r.supplier)) : ''}${td(escapeHtml(r.doc))}${td(escapeHtml(r.file))}${td(`${fmt(r.expiry)}<br>${when(r.days, lang)}`, r.days <= 0 ? '#b23a2c' : '#000')}</tr>`).join('')}
+  </table>`;
+}
+
+/** Avviso al fornitore: documenti da rinnovare */
+export async function mailRenewalSupplier(to: string[], supplierName: string, rows: DocLine[], lang: Lang, origin: string) {
+  const link = origin ? button(`${origin}/login?next=${encodeURIComponent('/fornitore/documenti')}`, lang === 'en' ? 'Update documents' : 'Aggiorna i documenti') : '';
+  if (lang === 'en') {
+    await sendMail(to, 'Chromavis qualification: documents to renew', layout(origin, `
+      <p>Dear ${escapeHtml(supplierName)},</p>
+      <p>the following documents you provided for the Chromavis supplier qualification are about to expire or have expired:</p>
+      ${docTable(rows, 'en')}
+      <p>Please sign in to the portal and upload the new version of each document, with its new expiry date, from the <strong>Documents</strong> page.</p>
+      ${link}
+      <p>Kind regards,<br>Chromavis Purchasing</p>`, 'en'));
+    return;
+  }
+  await sendMail(to, 'Omologazione Chromavis: documenti da rinnovare', layout(origin, `
+    <p>Gentile ${escapeHtml(supplierName)},</p>
+    <p>i seguenti documenti forniti per l’omologazione Chromavis sono in scadenza o scaduti:</p>
+    ${docTable(rows, 'it')}
+    <p>Vi chiediamo di accedere al portale e caricare la nuova versione di ogni documento, con la nuova data di scadenza, dalla pagina <strong>Documenti</strong>.</p>
+    ${link}
+    <p>Cordiali saluti,<br>Ufficio Acquisti Chromavis</p>`, 'it'));
+}
+
+/** Avviso interno ai responsabili di sezione: documenti dei fornitori in scadenza */
+export async function mailRenewalInternal(to: string[], rows: DocLine[], origin: string) {
+  await sendMail(to, 'Omologazione fornitori: documenti in scadenza', layout(origin, `
+    <p>I seguenti documenti delle sezioni di cui sei responsabile sono in scadenza o scaduti. I fornitori hanno ricevuto oggi l’avviso per il rinnovo.</p>
+    ${docTable(rows, 'it', true)}
+    <p>Quando un fornitore carica la nuova versione riceverai una mail per confermarla.</p>
+    ${origin ? button(`${origin}/admin/documenti`, 'Apri i rinnovi documenti') : ''}`, 'it'));
+}
+
+/** Avviso interno: un fornitore ha caricato un documento rinnovato da verificare */
+export async function mailRenewalUploaded(to: string[], supplierName: string, doc: string, file: string, expiry: string, origin: string) {
+  await sendMail(to, `Omologazione ${supplierName}: documento rinnovato da verificare`, layout(origin, `
+    <p>Il fornitore <strong>${escapeHtml(supplierName)}</strong> ha caricato la nuova versione di un documento:</p>
+    <p><strong>${escapeHtml(doc)}</strong><br>${escapeHtml(file)}, nuova scadenza ${fmt(expiry)}</p>
+    <p>Ti chiediamo di controllarlo e di confermarlo o rifiutarlo.</p>
+    ${button(`${origin}/admin/documenti`, 'Verifica il documento')}`, 'it'));
+}
+
+/** Avviso al fornitore: il documento rinnovato è stato rifiutato */
+export async function mailRenewalRejected(to: string[], supplierName: string, doc: string, note: string, lang: Lang, origin: string) {
+  const n = escapeHtml(note).replace(/\n/g, '<br>');
+  const link = button(`${origin}/login?next=${encodeURIComponent('/fornitore/documenti')}`, lang === 'en' ? 'Open the portal' : 'Apri il portale');
+  if (lang === 'en') {
+    await sendMail(to, 'Chromavis qualification: renewed document not accepted', layout(origin, `
+      <p>Dear ${escapeHtml(supplierName)},</p>
+      <p>the new version you uploaded for <strong>${escapeHtml(doc)}</strong> was not accepted:</p>
+      <blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #000;background:#f6f6f6">${n}</blockquote>
+      <p>Please upload a correct version from the <strong>Documents</strong> page.</p>
+      ${link}
+      <p>Kind regards,<br>Chromavis Purchasing</p>`, 'en'));
+    return;
+  }
+  await sendMail(to, 'Omologazione Chromavis: documento rinnovato non accettato', layout(origin, `
+    <p>Gentile ${escapeHtml(supplierName)},</p>
+    <p>la nuova versione caricata per <strong>${escapeHtml(doc)}</strong> non è stata accettata:</p>
+    <blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #000;background:#f6f6f6">${n}</blockquote>
+    <p>Vi chiediamo di caricarne una versione corretta dalla pagina <strong>Documenti</strong>.</p>
+    ${link}
+    <p>Cordiali saluti,<br>Ufficio Acquisti Chromavis</p>`, 'it'));
+}

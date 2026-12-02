@@ -1,7 +1,8 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import { all } from '../../lib/db';
-import { STATUSES, statusLabel } from '../../lib/status';
+import { CURRENT_FILE } from '../../lib/files';
+import { STATUSES, statusLabel, outcomeClass, outcomeLabel } from '../../lib/status';
 import { fmtDate } from '../../lib/admin';
 
 const auth = Astro.locals.auth;
@@ -25,9 +26,20 @@ if (q) {
   params.push(`%${q}%`, `%${q}%`, `%${q}%`);
 }
 const rows = await all<any>(
-  `SELECT s.*, t.label AS type_label FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id
+  `SELECT s.*, t.label AS type_label,
+     (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now')) AS expired_docs
+   FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id
    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.updated_at DESC LIMIT 500`, ...params);
 const total = [...counts.values()].reduce((a, b) => a + b, 0);
+// Avanzamento e valutazione di ogni sezione
+const secOrder = (await all<any>('SELECT code FROM sections WHERE parent_code IS NULL ORDER BY sort')).map((s) => s.code);
+const reviews = new Map<string, any>();
+if (rows.length) {
+  for (const r of await all<any>(`SELECT * FROM section_reviews WHERE supplier_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id))) {
+    reviews.set(`${r.supplier_id}|${r.section_code}`, r);
+  }
+}
+const secsOf = (r: any) => secOrder.filter((c) => String(r.sections).split(',').includes(c)).map((c) => ({ code: c, rv: reviews.get(`${r.id}|${c}`) }));
 const isAdmin = auth.isAdmin;
 const link = (stato: string) => {
   const u = new URLSearchParams(sp); stato ? u.set('stato', stato) : u.delete('stato'); return `/admin?${u}`;
@@ -64,21 +76,33 @@ const link = (stato: string) => {
     <button class="btn ghost" type="submit">Filtra</button>
   </form>
 
+  <p class="legend">Sezioni:
+    <span class="secchip sv-corso">in corso</span><span class="secchip sv-ok">approvata</span>
+    <span class="secchip sv-deroga">approvata con deroga</span><span class="secchip sv-no">non approvata</span>
+  </p>
   {rows.length === 0 ? (
     <p class="empty">Nessun fornitore corrisponde ai filtri. {isAdmin && <a href="/admin/fornitori/nuovo">Inserisci un nuovo fornitore</a>}</p>
   ) : (
     <div class="scroll-x">
       <table class="data">
-        <thead><tr><th>Ragione sociale</th><th>Tipologia</th><th>Lingua</th><th>Stato</th><th>Codifica</th><th>Avanzamento</th><th>Aggiornato</th></tr></thead>
+        <thead><tr><th>Ragione sociale</th><th>Tipologia</th><th>Lingua</th><th>Stato</th><th>Codifica</th><th>Avanzamento</th><th>Sezioni</th><th>Aggiornato</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr class="rowlink" data-href={`/admin/fornitori/${r.id}`}>
-              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a></td>
+              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? '1 documento scaduto' : `${r.expired_docs} documenti scaduti`}</a>}</td>
               <td>{r.type_label ?? '—'}</td>
               <td>{r.lang.toUpperCase()}</td>
               <td><span class={`badge st-${r.status}`}>{statusLabel(r.status)}</span></td>
               <td>{r.coded ? `Codificato ${r.oracle_code ?? ''}` : 'Non codificato'}</td>
-              <td><div class="row"><div class="bar" style="width:90px"><span style={`width:${r.progress}%`}></span></div><small>{r.progress}%</small></div></td>
+              <td><div class="row nowrap"><div class="bar" style="width:90px"><span style={`width:${r.progress}%`}></span></div><small>{r.progress}%</small></div></td>
+              <td>
+                <div class="secchips">
+                  {secsOf(r).map(({ code, rv }) => (
+                    <a class={`secchip ${outcomeClass(rv?.outcome)}`} href={`/admin/fornitori/${r.id}/risposte#sec-${code}`}
+                      title={`${code}: ${rv?.progress ?? 0}%, ${outcomeLabel(rv?.outcome).toLowerCase()}`}><b>{code}</b>{rv?.progress ?? 0}%</a>
+                  ))}
+                </div>
+              </td>
               <td>{fmtDate(r.updated_at)}</td>
             </tr>
           ))}
@@ -101,4 +125,7 @@ const link = (stato: string) => {
   .filters input[type='search'] { flex: 1 1 280px; width: auto; }
   .filters select { width: auto; }
   .empty { color: var(--muted); padding: 2rem 0; }
+  .nowrap { flex-wrap: nowrap; }
+  .expflag { display: block; width: fit-content; margin-top: .3rem; font-size: .76rem; color: var(--bad); border: 1px solid var(--bad); border-radius: 999px; padding: .02rem .5rem; text-decoration: none; white-space: nowrap; }
+  .legend { display: flex; flex-wrap: wrap; gap: .4rem; margin: -.4rem 0 1rem; font-size: .85rem; color: var(--muted); align-items: center; }
 </style>

@@ -14,7 +14,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   const isApi = path.startsWith('/api/');
   const deny = (status: number) =>
     isApi ? new Response(JSON.stringify({ error: status === 401 ? 'unauthenticated' : 'forbidden' }), { status, headers: { 'Content-Type': 'application/json' } })
-      : ctx.redirect('/login');
+      : ctx.redirect(ctx.request.method === 'GET' && path !== '/' ? `/login?next=${encodeURIComponent(path + ctx.url.search)}` : '/login');
 
   if (!isStatic && !PUBLIC.some((r) => r.test(path))) {
     if (path.startsWith('/admin') || path.startsWith('/api/admin')) {

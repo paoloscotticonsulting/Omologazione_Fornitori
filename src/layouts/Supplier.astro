@@ -5,10 +5,19 @@ import Prefs from '../components/Prefs.astro';
 import { t } from '../lib/i18n';
 interface Props { title?: string; company: string }
 const lang = Astro.locals.lang;
+const path = Astro.url.pathname;
+const nav = [
+  { href: '/fornitore', label: t(lang, 'nav_home'), on: path === '/fornitore' || path === '/fornitore/' },
+  { href: '/fornitore/questionario', label: t(lang, 'nav_q'), on: path.startsWith('/fornitore/questionario') },
+  { href: '/fornitore/documenti', label: t(lang, 'nav_docs'), on: path.startsWith('/fornitore/documenti') },
+];
 ---
 <Base title={Astro.props.title}>
   <header class="topbar">
     <a href="/fornitore" class="brand"><Logo height={22} /><span>{t(lang, 'title')}</span></a>
+    <nav class="snav" aria-label={t(lang, 'title')}>
+      {nav.map((n) => <a href={n.href} aria-current={n.on ? 'page' : undefined}>{n.label}</a>)}
+    </nav>
     <div class="right">
       <span class="company">{Astro.props.company}</span>
       <Prefs />
@@ -21,6 +30,11 @@ const lang = Astro.locals.lang;
   .topbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 1rem clamp(1rem, 4vw, 2.5rem); border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; gap: 1rem; text-decoration: none; }
   .brand span { font-weight: 500; letter-spacing: .2em; font-size: .85rem; padding-left: 1rem; border-left: 1px solid var(--line); }
+  .snav { display: flex; gap: .2rem; margin-right: auto; margin-left: 1.4rem; }
+  .snav a { text-decoration: none; color: var(--muted); padding: .4rem .7rem; border-bottom: 2px solid transparent; font-size: .95rem; }
+  .snav a:hover { color: var(--text); }
+  .snav a[aria-current='page'] { color: var(--text); border-bottom-color: var(--pigment); }
+  @media (max-width: 760px) { .snav { order: 3; width: 100%; margin: 0; } }
   .right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .company { color: var(--muted); font-size: .92rem; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 2.2rem clamp(1rem, 4vw, 2.5rem) 5rem; }

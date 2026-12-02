@@ -1,24 +1,70 @@
 ---
 import Admin from '../../../../layouts/Admin.astro';
-import { loadSupplierContext, qText, sLabel, displayValue } from '../../../../lib/questionnaire';
-import { statusLabel } from '../../../../lib/status';
-import { fmtDate } from '../../../../lib/admin';
+import { loadSupplierContext, qText, sLabel, displayValue, sectionProgress, type Item } from '../../../../lib/questionnaire';
+import { statusLabel, OUTCOMES, OUTCOME_LABEL, outcomeClass, outcomeLabel, type Outcome } from '../../../../lib/status';
+import { fmtDate, fmtDateTime, str } from '../../../../lib/admin';
+import { canReview, evaluateSection, reopenSection, reviewersOf } from '../../../../lib/reviews';
 
-if (Astro.locals.auth?.kind !== 'user') return Astro.redirect('/login');
+const auth = Astro.locals.auth;
+if (auth?.kind !== 'user') return Astro.redirect('/login');
 const id = Number(Astro.params.id);
-const ctx = await loadSupplierContext(id);
+let ctx = await loadSupplierContext(id);
 if (!ctx) return Astro.redirect('/admin');
-const { supplier, items, answers, files, visible, lang } = ctx;
+
+// ------------------------------------------------------------------ valutazione di una sezione
+let errSec = '', err = '', okMsg = '';
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const sec = String(fd.get('section') ?? '');
+  const action = String(fd.get('action') ?? '');
+  const note = str(fd, 'note', 4000);
+  const progress = sectionProgress(ctx.items, ctx.visible, ctx.answers, ctx.files).get(sec);
+  errSec = sec;
+  if (!progress) err = 'Sezione non assegnata a questo fornitore.';
+  else if (!(await canReview(auth, sec))) err = 'Non sei responsabile di questa sezione.';
+  else if (ctx.supplier.status === 'da_invitare') err = 'Il fornitore non è ancora stato invitato.';
+  else if (action === 'reopen') {
+    if (!note) err = 'Scrivi il motivo della riapertura: viene inviato al fornitore.';
+    else {
+      try { await reopenSection(id, sec, note, auth.email, Astro.url.origin); okMsg = 'Sezione riaperta: il fornitore ha ricevuto la mail con la nota.'; }
+      catch (e) { console.error(e); okMsg = 'Sezione riaperta, ma la mail al fornitore non è partita.'; }
+    }
+  } else if ((OUTCOMES as readonly string[]).includes(action)) {
+    if (progress.pct < 100) err = 'La sezione non è ancora completa: si può valutare quando arriva al 100%.';
+    else if (action !== 'approvato' && !note) err = `Per «${OUTCOME_LABEL[action as Outcome]}» la nota è obbligatoria.`;
+    else { await evaluateSection(id, sec, action as Outcome, note, auth.email); okMsg = `Sezione ${sec}: ${OUTCOME_LABEL[action as Outcome].toLowerCase()}.`; }
+  }
+  if (!err) return Astro.redirect(`/admin/fornitori/${id}/risposte?ok=${encodeURIComponent(okMsg)}#sec-${sec}`);
+}
+
+ctx = (await loadSupplierContext(id))!;
+const { supplier, items, answers, files, visible, lang, reviews } = ctx;
 const today = new Date().toISOString().slice(0, 10);
 const showHidden = Astro.url.searchParams.has('tutte');
-let lastTop = '', lastSub = '';
+const ok = Astro.url.searchParams.get('ok');
+const progress = sectionProgress(items, visible, answers, files);
+
+// raggruppa le domande per sezione principale
+const groups: { top: Item['top']; items: Item[] }[] = [];
+for (const it of items) {
+  let g = groups.find((x) => x.top.code === it.top.code);
+  if (!g) groups.push((g = { top: it.top, items: [] }));
+  g.items.push(it);
+}
+const perms = new Map<string, boolean>();
+const owners = new Map<string, string>();
+for (const g of groups) {
+  perms.set(g.top.code, await canReview(auth, g.top.code));
+  owners.set(g.top.code, (await reviewersOf(g.top.code)).map((u) => u.name || u.email).join(', '));
+}
+let lastSub = '';
 ---
 <Admin title={`Risposte – ${supplier.name}`}>
   <p class="no-print"><a href={`/admin/fornitori/${id}`}>{supplier.name}</a></p>
   <div class="spread">
     <div>
-      <h1>Risposte al questionario</h1>
-      <p class="muted">{supplier.name}, stato {statusLabel(supplier.status).toLowerCase()}, completamento {supplier.progress}%{supplier.submitted_at ? `, inviato il ${fmtDate(supplier.submitted_at)}` : ''}</p>
+      <h1>Risposte e valutazione</h1>
+      <p class="muted">{supplier.name}, stato <span class={`badge st-${supplier.status}`}>{statusLabel(supplier.status)}</span>, completamento {supplier.progress}%{supplier.submitted_at ? `, inviato il ${fmtDate(supplier.submitted_at)}` : ''}</p>
     </div>
     <div class="row no-print">
       <a class="btn ghost small" href={showHidden ? '?' : '?tutte'}>{showHidden ? 'Solo domande pertinenti' : 'Includi domande non pertinenti'}</a>
@@ -26,51 +72,129 @@ let lastTop = '', lastSub = '';
       <button class="btn small" type="button" onclick="window.print()">Stampa o salva PDF</button>
     </div>
   </div>
-  <p class="muted small">Le domande non pertinenti sono quelle che le condizioni hanno nascosto al fornitore (ad esempio la sezione Ambiente per chi è certificato ISO 14001).</p>
-  <table class="data answers">
-    <tbody>
-      {items.filter((it) => showHidden || visible.has(it.q.code)).map((it) => {
-        const q = it.q;
-        const headTop = it.top.code !== lastTop; lastTop = it.top.code;
-        const subCode = it.section.parent_code ? it.section.code : '';
-        const headSub = subCode && subCode !== lastSub; lastSub = subCode;
-        const v = displayValue(q, answers.get(q.code), 'it');
-        const fl = files.get(q.code) ?? [];
-        return (
-          <>
-            {headTop && <tr class="th"><th colspan="3"><h2>{sLabel(it.top, 'it')}</h2></th></tr>}
-            {headSub && <tr class="th"><th colspan="3"><h3>{sLabel(it.section, 'it')}</h3></th></tr>}
-            <tr class:list={[{ hid: !visible.has(q.code) }]}>
-              <td class="code">{q.code}</td>
-              <td class="qt">{qText(q, lang)}{q.required ? <small class="muted"> (obbligatoria)</small> : null}</td>
-              <td class="val">
-                {v ? <span class="pre">{v}</span> : fl.length ? null : <span class="muted">—</span>}
-                {fl.length > 0 && (
-                  <ul>
-                    {fl.map((f) => (
-                      <li>
-                        <a href={`/api/file/${f.id}`}>{f.name}</a>
-                        {f.expiry_date && <small class={f.expiry_date < today ? 'exp bad' : 'exp'}> scad. {fmtDate(f.expiry_date)}</small>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </td>
-            </tr>
-          </>
-        );
-      })}
-    </tbody>
-  </table>
+  {ok && <p class="notice ok" role="status">{ok}</p>}
+  {err && <p class="notice bad" role="alert">Sezione {errSec}: {err}</p>}
+
+  <nav class="secnav no-print" aria-label="Sezioni">
+    {groups.map((g) => {
+      const rv = reviews.get(g.top.code);
+      return <a class={`secchip ${outcomeClass(rv?.outcome)}`} href={`#sec-${g.top.code}`}><b>{g.top.code}</b>{progress.get(g.top.code)?.pct ?? 0}%</a>;
+    })}
+  </nav>
+  <p class="muted small">Ogni sezione si valuta quando arriva al 100%. L’esito del fornitore si calcola da solo quando tutte le sezioni sono valutate: basta una sezione non approvata per l’esito «Non approvato», una con deroga per «Approvato con deroga». Le domande non pertinenti sono quelle nascoste al fornitore dalle condizioni.</p>
+
+  {groups.map((g) => {
+    const code = g.top.code;
+    const rv = reviews.get(code);
+    const p = progress.get(code)!;
+    const mine = perms.get(code);
+    const canEval = mine && p.pct === 100 && supplier.status !== 'da_invitare';
+    lastSub = '';
+    return (
+      <section class={`sec ${outcomeClass(rv?.outcome)}`} id={`sec-${code}`}>
+        <header class="sechead">
+          <div>
+            <h2>{sLabel(g.top, 'it')}</h2>
+            <p class="muted small">Responsabili: {owners.get(code) || 'nessuno, valutano gli amministratori'}</p>
+          </div>
+          <div class="secstate">
+            <span class={`secchip ${outcomeClass(rv?.outcome)}`}>{outcomeLabel(rv?.outcome)}</span>
+            <div class="row"><div class="bar" style="width:120px"><span style={`width:${p.pct}%`}></span></div><small>{p.pct}% ({p.ok}/{p.tot})</small></div>
+          </div>
+        </header>
+
+        {rv?.outcome && (
+          <p class="review">Valutata da {rv.reviewer} il {fmtDateTime(rv.reviewed_at)}{rv.note ? <>: <span class="pre">{rv.note}</span></> : '.'}</p>
+        )}
+
+        {mine && supplier.status !== 'da_invitare' && (
+          <form method="post" class="evalform no-print">
+            <input type="hidden" name="section" value={code} />
+            {canEval ? (
+              <>
+                <label for={`note-${code}`}>Nota <small class="muted">(obbligatoria per deroga, non approvazione e riapertura; in caso di riapertura viene inviata al fornitore)</small></label>
+                <textarea id={`note-${code}`} name="note" maxlength="4000"></textarea>
+                <div class="row">
+                  <button class="btn ok" name="action" value="approvato">Approvato</button>
+                  <button class="btn deroga" name="action" value="deroga">Approvato con deroga</button>
+                  <button class="btn no" name="action" value="non_approvato">Non approvato</button>
+                  <button class="btn ghost" name="action" value="reopen">Riapri al fornitore</button>
+                </div>
+                {rv?.outcome && <p class="hint">Scegliendo un altro esito la valutazione viene sostituita.</p>}
+              </>
+            ) : (
+              <p class="hint">La sezione si potrà valutare quando il fornitore l’avrà completata al 100%.</p>
+            )}
+          </form>
+        )}
+
+        <table class="data answers">
+          <tbody>
+            {g.items.filter((it) => showHidden || visible.has(it.q.code)).map((it) => {
+              const q = it.q;
+              const subCode = it.section.parent_code ? it.section.code : '';
+              const headSub = subCode && subCode !== lastSub; lastSub = subCode;
+              const v = displayValue(q, answers.get(q.code), 'it');
+              const fl = files.get(q.code) ?? [];
+              return (
+                <>
+                  {headSub && <tr class="th"><th colspan="3"><h3>{sLabel(it.section, 'it')}</h3></th></tr>}
+                  <tr class:list={[{ hid: !visible.has(q.code) }]}>
+                    <td class="code">{q.code}</td>
+                    <td class="qt">{qText(q, lang)}{q.required ? <small class="muted"> (obbligatoria)</small> : null}</td>
+                    <td class="val">
+                      {v ? <span class="pre">{v}</span> : fl.length ? null : <span class="muted">—</span>}
+                      {fl.length > 0 && (
+                        <ul>
+                          {fl.map((f) => (
+                            <li>
+                              <a href={`/api/file/${f.id}`}>{f.name}</a>
+                              {f.expiry_date && <small class={f.expiry_date < today ? 'exp bad' : 'exp'}> scad. {fmtDate(f.expiry_date)}</small>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </td>
+                  </tr>
+                </>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+    );
+  })}
 </Admin>
+<script>
+  // Conferma prima di dare l'esito: ogni valutazione blocca la sezione per il fornitore
+  document.querySelectorAll<HTMLFormElement>('.evalform').forEach((f) => f.addEventListener('submit', (e) => {
+    const b = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+    const msg = b?.value === 'reopen' ? 'Riaprire la sezione al fornitore? Riceverà la mail con la nota.' : `Confermi l’esito «${b?.textContent?.trim()}»?`;
+    if (!confirm(msg)) e.preventDefault();
+  }));
+</script>
 <style>
+  .secnav { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.2rem 0 .6rem; }
+  .sec { border-top: 3px solid var(--sv); padding-top: 1.1rem; margin-top: 2.4rem; scroll-margin-top: 1rem; }
+  .sechead { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: flex-start; }
+  .sechead h2 { margin-bottom: .2rem; }
+  .secstate { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+  .review { background: var(--surface); border-left: 3px solid var(--sv); padding: .6rem .9rem; border-radius: 0 var(--radius-s) var(--radius-s) 0; margin: .9rem 0; }
+  .evalform { background: var(--surface); border-radius: var(--radius-m); padding: 1rem 1.1rem; margin: .9rem 0 1.2rem; }
+  .evalform textarea { min-height: 4rem; margin-bottom: .7rem; }
+  .evalform .err { margin: 0 0 .6rem; }
+  .btn.ok { background: var(--ok); border-color: var(--ok); color: #000; }
+  .btn.deroga { background: var(--warn); border-color: var(--warn); color: #000; }
+  .btn.no { background: var(--bad); border-color: var(--bad); color: #000; }
+  :global(:root[data-theme='light']) .btn.ok, :global(:root[data-theme='light']) .btn.deroga, :global(:root[data-theme='light']) .btn.no { color: #fff; }
   .answers td.code { width: 90px; color: var(--muted); font-size: .85rem; white-space: nowrap; }
   .answers td.qt { width: 50%; }
-  .answers .pre { white-space: pre-line; }
-  .answers tr.th th { border-bottom: 0; padding-top: 1.6rem; color: var(--text); }
-  .answers tr.th h2, .answers tr.th h3 { margin: 0; }
+  .pre { white-space: pre-line; }
+  .answers tr.th th { border-bottom: 0; padding-top: 1.4rem; color: var(--text); }
+  .answers tr.th h3 { margin: 0; }
   .answers tr.hid td { opacity: .45; }
   .answers ul { margin: 0; padding-left: 1rem; }
   .exp.bad { color: var(--bad); }
   .small { font-size: .88rem; }
+  @media print { .sec { break-inside: auto; } }
 </style>

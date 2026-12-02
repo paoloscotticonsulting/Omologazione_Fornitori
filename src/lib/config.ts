@@ -8,6 +8,7 @@ const num = (v: string | undefined, d: number) => {
 export function cfg() {
   return {
     mailSender: env.MAIL_SENDER || 'noreply.analytics@chromavis.com',
+    portalUrl: (env.PORTAL_URL || '').replace(/\/+$/, ''),
     tenantId: env.ENTRA_TENANT_ID || '',
     clientId: env.ENTRA_CLIENT_ID || '',
     clientSecret: env.ENTRA_CLIENT_SECRET || '',

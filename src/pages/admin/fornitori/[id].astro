@@ -4,9 +4,10 @@ import SupplierForm from '../../../components/SupplierForm.astro';
 import { all, first, run } from '../../../lib/db';
 import { fmtDate, fmtDateTime, str } from '../../../lib/admin';
 import { formRefs, parseSupplierForm } from '../../../lib/supplierForm';
-import { ACTIONS, statusLabel, type Action } from '../../../lib/status';
+import { ACTIONS, statusLabel, outcomeClass, outcomeLabel, type Action } from '../../../lib/status';
 import { contactsOf, ensureFolder, setStatus } from '../../../lib/suppliers';
-import { createSnapshot, refreshProgress } from '../../../lib/questionnaire';
+import { createSnapshot } from '../../../lib/questionnaire';
+import { refreshAndNotify } from '../../../lib/reviews';
 import { mailIntegration, mailInvite } from '../../../lib/mail';
 
 const auth = Astro.locals.auth;
@@ -40,7 +41,7 @@ if (Astro.request.method === 'POST') {
       }
       await run('DELETE FROM supplier_contacts WHERE supplier_id = ?', id);
       for (const [i, e] of r.emails.entries()) await run('INSERT INTO supplier_contacts (supplier_id, email, position) VALUES (?,?,?)', id, e, i + 1);
-      await refreshProgress(id);
+      await refreshAndNotify(id, Astro.url.origin);
       return back('salvato');
     }
     formValues = r.values; contacts = r.emails;
@@ -55,7 +56,7 @@ if (Astro.request.method === 'POST') {
       if (s.status === 'da_invitare') await setStatus(id, 'invitato', auth.email, `Invito inviato a ${to.join(', ')}`);
       else await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
         id, s.status, s.status, `Invito reinviato a ${to.join(', ')}`, auth.email);
-      await refreshProgress(id);
+      await refreshAndNotify(id, Astro.url.origin);
       return back('invito');
     } catch (e) { console.error('invite', e); errors = ['Invio dell’invito non riuscito. Verifica la configurazione della casella di posta e riprova.']; }
   } else if (action === 'folder') {
@@ -85,7 +86,7 @@ const snap = s.snapshot_id ? await first<any>('SELECT id, created_at FROM snapsh
 const fileStats = await first<any>(
   `SELECT COUNT(*) n, SUM(CASE WHEN expiry_date < date('now') THEN 1 ELSE 0 END) expired,
           SUM(CASE WHEN expiry_date BETWEEN date('now') AND date('now','+60 days') THEN 1 ELSE 0 END) soon
-   FROM files WHERE supplier_id = ? AND deleted = 0`, id);
+   FROM files WHERE supplier_id = ? AND deleted = 0 AND superseded = 0 AND (review_status IS NULL OR review_status = 'confermato')`, id);
 const ok = Astro.url.searchParams.get('ok');
 const okMsg: Record<string, string> = {
   creato: 'Fornitore creato e cartella SharePoint predisposta.',
@@ -93,6 +94,10 @@ const okMsg: Record<string, string> = {
   salvato: 'Anagrafica salvata.', invito: 'Invito inviato.', stato: 'Stato aggiornato.', cartella: 'Cartella SharePoint creata.',
   stato_nomail: 'Stato aggiornato, ma l’e-mail al fornitore non è partita.',
 };
+const secRows = (await all<any>(
+  `SELECT sec.code, sec.label_it, r.progress, r.outcome, r.note, r.reviewer, r.reviewed_at FROM sections sec
+   LEFT JOIN section_reviews r ON r.section_code = sec.code AND r.supplier_id = ?
+   WHERE sec.parent_code IS NULL ORDER BY sec.sort`, id)).filter((r) => String(s.sections).split(',').includes(r.code));
 const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][])
   .filter(([, a]) => a.from.includes(s.status) && (!a.adminOnly || isAdmin));
 ---
@@ -129,7 +134,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
           <dt>Invitato</dt><dd>{fmtDateTime(s.invited_at) || '—'}</dd>
           <dt>Inviato dal fornitore</dt><dd>{fmtDateTime(s.submitted_at) || '—'}</dd>
           <dt>Versione questionario</dt><dd>{snap ? `n. ${snap.id} del ${fmtDate(snap.created_at)}` : 'Assegnata all’invio dell’invito'}</dd>
-          <dt>Allegati</dt><dd>{fileStats?.n ?? 0}{fileStats?.expired ? `, ${fileStats.expired} scaduti` : ''}{fileStats?.soon ? `, ${fileStats.soon} in scadenza entro 60 giorni` : ''}</dd>
+          <dt>Allegati</dt><dd><a href={`/admin/documenti?fornitore=${id}`}>{fileStats?.n ?? 0} documenti in vigore</a>{fileStats?.expired ? `, ${fileStats.expired} scaduti` : ''}{fileStats?.soon ? `, ${fileStats.soon} in scadenza entro 60 giorni` : ''}</dd>
         </dl>
 
         {isAdmin && (
@@ -143,15 +148,33 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
 
         {actions.length > 0 && (
           <form method="post" class="actions">
-            <label for="note">Nota <small>(obbligatoria per integrazione e respingimento; per l’integrazione viene inviata al fornitore)</small></label>
+            <label for="note">Nota <small>(obbligatoria per la richiesta di integrazione, viene inviata al fornitore)</small></label>
             <textarea id="note" name="note" maxlength="4000"></textarea>
             <div class="row">
               {actions.map(([key, a]) => (
-                <button class={key === 'approve' ? 'btn' : key === 'reject' ? 'btn danger' : 'btn ghost'} name="action" value={key} type="submit">{a.label}</button>
+                <button class="btn ghost" name="action" value={key} type="submit">{a.label}</button>
               ))}
             </div>
           </form>
         )}
+      </section>
+
+      <section class="panel">
+        <div class="spread"><h2>Valutazione delle sezioni</h2><a class="btn ghost small" href={`/admin/fornitori/${id}/risposte`}>Valuta le sezioni</a></div>
+        <p class="hint">L’esito del fornitore si calcola in automatico quando tutte le sezioni sono valutate.</p>
+        <table class="data">
+          <thead><tr><th>Sezione</th><th>Completamento</th><th>Esito</th><th>Valutata da</th></tr></thead>
+          <tbody>
+            {secRows.map((r) => (
+              <tr>
+                <td><a href={`/admin/fornitori/${id}/risposte#sec-${r.code}`}>{r.code}</a> <small class="muted">{r.label_it}</small></td>
+                <td><div class="row"><div class="bar" style="width:80px"><span style={`width:${r.progress ?? 0}%`}></span></div><small>{r.progress ?? 0}%</small></div></td>
+                <td><span class={`secchip ${outcomeClass(r.outcome)}`}>{outcomeLabel(r.outcome)}</span>{r.note && <p class="secnote">{r.note}</p>}</td>
+                <td>{r.reviewer ? <>{r.reviewer}<br /><small class="muted">{fmtDateTime(r.reviewed_at)}</small></> : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </section>
 
       <section class="panel">
@@ -197,6 +220,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; }
   .invite { margin-bottom: 1.4rem; }
+  .secnote { margin: .35rem 0 0; font-size: .85rem; color: var(--muted); white-space: pre-line; }
   .actions { border-top: 1px solid var(--line); padding-top: 1.2rem; }
   .actions textarea { min-height: 4.5rem; margin-bottom: .8rem; }
   ul.plain, ol.plain { list-style: none; padding: 0; margin: 0; }

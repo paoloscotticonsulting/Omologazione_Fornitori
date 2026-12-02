@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { loadSupplierContext, qText, sLabel, displayValue } from '../../../../lib/questionnaire';
-import { statusLabel } from '../../../../lib/status';
+import { statusLabel, outcomeLabel } from '../../../../lib/status';
 import { buildXlsx, xlsxResponse } from '../../../../lib/xlsx';
 import { all, first } from '../../../../lib/db';
 import { fmtDate } from '../../../../lib/admin';
@@ -20,6 +20,12 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
     ['Completamento', `${s.progress}%`], ['Invitato il', fmtDate(s.invited_at)], ['Inviato il', fmtDate(s.submitted_at)],
     ['Cartella SharePoint', s.sp_folder_url ?? ''], ['Estratto il', fmtDate(new Date().toISOString())],
   ];
+  const tops = [...new Map(items.map((i) => [i.top.code, i.top])).values()];
+  const secs: any[][] = [['Sezione', 'Completamento %', 'Esito', 'Nota', 'Valutata da', 'Valutata il']];
+  for (const t of tops) {
+    const r = ctx.reviews.get(t.code);
+    secs.push([sLabel(t, 'it'), r?.progress ?? 0, outcomeLabel(r?.outcome), r?.note ?? '', r?.reviewer ?? '', fmtDate(r?.reviewed_at)]);
+  }
   const rows: any[][] = [['Sezione', 'Sottosezione', 'Codice', 'Domanda', 'Obbligatoria', 'Pertinente', 'Risposta', 'Allegati', 'Scadenze allegati']];
   for (const it of items) {
     const fl = files.get(it.q.code) ?? [];
@@ -33,6 +39,7 @@ export const GET: APIRoute = async ({ params, locals, url }) => {
   }
   const data = buildXlsx([
     { name: 'Anagrafica', rows: anag, widths: [24, 70] },
+    { name: 'Valutazione sezioni', rows: secs, widths: [36, 16, 22, 60, 34, 14] },
     { name: 'Risposte', rows, widths: [22, 16, 10, 70, 11, 10, 50, 50, 16] },
   ]);
   return xlsxResponse(data, `omologazione_${s.name}_${new Date().toISOString().slice(0, 10)}.xlsx`);

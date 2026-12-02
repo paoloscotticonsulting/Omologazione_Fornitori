@@ -3,6 +3,7 @@ import { createSession, normalizeEmail, setSessionCookie, touchLogin } from '../
 import { cfg } from '../../../lib/config';
 import { first } from '../../../lib/db';
 import { isSecure } from '../../../lib/http';
+import { safeNext } from '../../../lib/next';
 
 function decodeJwt(token: string): any {
   const part = token.split('.')[1] ?? '';
@@ -55,5 +56,5 @@ export const GET: APIRoute = async ({ url, cookies, redirect }) => {
   const s = await createSession('user', user.id, user.email);
   setSessionCookie(cookies, s.token, s.expires, isSecure(url));
   await touchLogin('user', user.id);
-  return redirect('/admin');
+  return redirect(safeNext(saved.next, '/admin') ?? '/admin');
 };
