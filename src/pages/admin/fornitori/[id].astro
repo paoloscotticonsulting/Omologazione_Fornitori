@@ -5,7 +5,7 @@ import { all, first, run } from '../../../lib/db';
 import { fmtDate, fmtDateTime, str } from '../../../lib/admin';
 import { formRefs, parseSupplierForm } from '../../../lib/supplierForm';
 import { ACTIONS, statusLabel, outcomeClass, outcomeLabel, type Action } from '../../../lib/status';
-import { contactsOf, ensureFolder, setStatus } from '../../../lib/suppliers';
+import { contactsOf, deleteSupplier, ensureFolder, setStatus } from '../../../lib/suppliers';
 import { createSnapshot } from '../../../lib/questionnaire';
 import { refreshAndNotify } from '../../../lib/reviews';
 import { mailIntegration, mailInvite } from '../../../lib/mail';
@@ -59,6 +59,16 @@ if (Astro.request.method === 'POST') {
       await refreshAndNotify(id, Astro.url.origin);
       return back('invito');
     } catch (e) { console.error('invite', e); errors = ['Invio dell’invito non riuscito. Verifica la configurazione della casella di posta e riprova.']; }
+  } else if (action === 'delete') {
+    if (!isAdmin) return Astro.redirect('/admin?err=perm');
+    const typed = str(fd, 'confirm_name', 300);
+    if (typed.toLowerCase() !== String(s.name).trim().toLowerCase()) {
+      errors = ['Per eliminare il fornitore scrivi la ragione sociale esattamente come appare nel titolo.'];
+    } else {
+      const r = await deleteSupplier(id);
+      if (r.ok) return Astro.redirect(`/admin?eliminato=${encodeURIComponent(r.name)}`);
+      errors = [r.error];
+    }
   } else if (action === 'folder') {
     try { await ensureFolder(id); return back('cartella'); } catch (e) { console.error(e); errors = ['Creazione della cartella SharePoint non riuscita. Verifica la configurazione.']; }
   } else if (action in ACTIONS) {
@@ -185,6 +195,21 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
           {isAdmin && <button class="btn" type="submit">Salva anagrafica</button>}
         </form>
       </section>
+
+      {isAdmin && (
+        <section class="panel danger-zone">
+          <h2>Elimina fornitore</h2>
+          <p>Cancella definitivamente il fornitore e tutto ciò che lo riguarda: anagrafica, e-mail di accesso, risposte, valutazioni delle sezioni, storico, documenti e la sua cartella su SharePoint con tutti gli allegati. L’operazione non si può annullare dal portale: i file restano solo nel cestino del sito SharePoint per il periodo previsto da Microsoft 365.</p>
+          <form method="post" id="delete-form">
+            <input type="hidden" name="action" value="delete" />
+            <label for="confirm_name">Per confermare scrivi la ragione sociale: <strong>{s.name}</strong></label>
+            <div class="row">
+              <input id="confirm_name" name="confirm_name" type="text" autocomplete="off" required />
+              <button class="btn danger" type="submit">Elimina definitivamente</button>
+            </div>
+          </form>
+        </section>
+      )}
     </div>
 
     <aside>
@@ -209,8 +234,16 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
     </aside>
   </div>
 </Admin>
+<script>
+  document.getElementById('delete-form')?.addEventListener('submit', (e) => {
+    if (!confirm('Eliminare definitivamente il fornitore, i suoi dati e la cartella SharePoint? L’operazione non si può annullare.')) e.preventDefault();
+  });
+</script>
 <style>
   .head { margin-bottom: 1.4rem; }
+  .danger-zone { border: 1px solid var(--bad); background: transparent; }
+  .danger-zone h2 { color: var(--bad); }
+  .danger-zone .row input { flex: 1 1 280px; width: auto; }
   .head h1 { margin-bottom: .4rem; }
   .prog { text-align: right; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.4rem; align-items: start; }

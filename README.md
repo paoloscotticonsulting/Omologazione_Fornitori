@@ -145,6 +145,10 @@ Con `DEV_MAIL_LOG=1` il codice OTP compare nel terminale. Senza SharePoint confi
 
 Dopo l'invio il fornitore non può più modificare le risposte: solo un utente Chromavis può riaprire il questionario.
 
+### Eliminazione di un fornitore
+
+Dalla scheda del fornitore (riquadro *Elimina fornitore*, solo amministratori) si cancella definitivamente il fornitore scrivendo la ragione sociale per conferma. Il portale elimina prima la cartella SharePoint con tutti gli allegati (finisce nel cestino del sito), poi in un'unica operazione tutti i dati nel database: anagrafica, contatti e sessioni, codici OTP, risposte, allegati, valutazioni delle sezioni, avvisi di scadenza e storico. Se SharePoint non risponde non cancella nulla.
+
 ### Versioni del questionario
 
 Quando parte l'invito, il fornitore riceve una fotografia del questionario in quel momento (tabella `snapshots`). Le modifiche successive valgono solo per i nuovi inviti.

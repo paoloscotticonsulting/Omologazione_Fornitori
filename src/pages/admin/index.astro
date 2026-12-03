@@ -51,6 +51,7 @@ const link = (stato: string) => {
     {isAdmin && <a class="btn" href="/admin/fornitori/nuovo">Nuovo fornitore</a>}
   </div>
   {sp.get('err') === 'perm' && <p class="notice bad">Questa funzione è riservata agli amministratori.</p>}
+  {sp.get('eliminato') && <p class="notice ok" role="status">Il fornitore «{sp.get('eliminato')}» è stato eliminato con tutti i suoi dati e la cartella SharePoint.</p>}
 
   <nav class="tiles" aria-label="Filtra per stato">
     <a href={link('')} aria-current={!fStatus ? 'true' : undefined}><span class="n">{total}</span><span>Tutti</span></a>

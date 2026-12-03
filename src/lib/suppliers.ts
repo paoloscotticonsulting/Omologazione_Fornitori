@@ -1,5 +1,5 @@
-import { all, first, run, nowIso } from './db';
-import { createSupplierFolder, spConfigured } from './graph';
+import { all, db, first, run, nowIso } from './db';
+import { createSupplierFolder, deleteItem, spConfigured } from './graph';
 import { FINAL, type Status } from './status';
 
 export async function setStatus(supplierId: number, to: string, actor: string, note: string | null = null) {
@@ -34,4 +34,44 @@ export async function ensureFolder(supplierId: number): Promise<string> {
 export async function contactsOf(supplierId: number) {
   return all<{ id: number; email: string; position: number; last_login: string | null }>(
     'SELECT id, email, position, last_login FROM supplier_contacts WHERE supplier_id = ? ORDER BY position', supplierId);
+}
+
+/**
+ * Elimina definitivamente un fornitore: prima la cartella SharePoint (con tutti gli allegati, che finiscono nel
+ * cestino del sito), poi tutti i dati nel database. Se SharePoint non risponde non cancella nulla, così non restano
+ * file orfani.
+ */
+export async function deleteSupplier(supplierId: number): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+  const s = await first<any>('SELECT id, name, sp_folder_id FROM suppliers WHERE id = ?', supplierId);
+  if (!s) return { ok: false, error: 'Fornitore non trovato.' };
+  try {
+    if (s.sp_folder_id) await deleteItem(s.sp_folder_id);
+    else {
+      // nessuna cartella registrata: elimina i singoli file caricati
+      for (const f of await all<{ sp_item_id: string }>('SELECT sp_item_id FROM files WHERE supplier_id = ? AND sp_item_id IS NOT NULL', supplierId)) {
+        await deleteItem(f.sp_item_id);
+      }
+    }
+  } catch (e) {
+    console.error('eliminazione SharePoint', supplierId, e);
+    return { ok: false, error: 'Non è stato possibile eliminare la cartella su SharePoint: il fornitore non è stato cancellato. Riprova più tardi o verifica i permessi del sito.' };
+  }
+  const contacts = await all<{ id: number; email: string }>('SELECT id, email FROM supplier_contacts WHERE supplier_id = ?', supplierId);
+  const d = db();
+  const stmts = [
+    d.prepare('DELETE FROM file_reminders WHERE file_id IN (SELECT id FROM files WHERE supplier_id = ?)').bind(supplierId),
+    d.prepare('DELETE FROM files WHERE supplier_id = ?').bind(supplierId),
+    d.prepare('DELETE FROM answers WHERE supplier_id = ?').bind(supplierId),
+    d.prepare('DELETE FROM section_reviews WHERE supplier_id = ?').bind(supplierId),
+    d.prepare('DELETE FROM status_history WHERE supplier_id = ?').bind(supplierId),
+    ...contacts.flatMap((c) => [
+      d.prepare(`DELETE FROM sessions WHERE kind = 'supplier' AND subject_id = ?`).bind(c.id),
+      d.prepare('DELETE FROM otp_codes WHERE email = ?').bind(c.email),
+    ]),
+    d.prepare('DELETE FROM supplier_contacts WHERE supplier_id = ?').bind(supplierId),
+    d.prepare('DELETE FROM suppliers WHERE id = ?').bind(supplierId),
+  ];
+  await d.batch(stmts);   // tutto o niente
+  console.log(`fornitore eliminato: ${s.id} ${s.name}`);
+  return { ok: true, name: s.name };
 }
