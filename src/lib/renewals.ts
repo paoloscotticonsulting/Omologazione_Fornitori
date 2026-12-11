@@ -8,6 +8,7 @@ import { ensureFolder } from './suppliers';
 import { safeName, uploadFile } from './graph';
 import { canReview } from './reviews';
 import type { AuthContext } from './auth';
+import { isLegacyCode, legacyActiveFilter, legacyLabel, legacyType, LEGACY_FOLDER, LEGACY_SECTION } from './legacy';
 
 /** Giorni di preavviso: un avviso per ogni soglia, più quello del giorno di scadenza */
 export const STAGES = [60, 30, 7, 0] as const;
@@ -32,10 +33,16 @@ const HAS_RENEWAL = `EXISTS (SELECT 1 FROM files n WHERE n.replaces_id = f.id AN
 
 /** Testo della domanda e sezione principale di un documento, dalla versione del questionario del fornitore */
 export async function docInfo(snapshotId: number | null, questionCode: string, lang: Lang) {
+  if (isLegacyCode(questionCode)) {
+    // documento della gestione precedente: verificato dai responsabili della sezione indicata (NDA → FIN, DURC → HSE)
+    const t = await legacyType(questionCode);
+    return { label: legacyLabel(t, questionCode, lang), section: t?.section_code ?? LEGACY_SECTION, folder: LEGACY_FOLDER, legacy: true };
+  }
   const snap = await loadSnapshot(snapshotId);
   const q = snap.questions.find((x) => x.code === questionCode);
   const top = q ? topSection(q.section_code, snap) : undefined;
-  return { label: q ? qText(q, lang) : questionCode, section: top?.code ?? questionCode.split('-')[0] };
+  const section = top?.code ?? questionCode.split('-')[0];
+  return { label: q ? qText(q, lang) : questionCode, section, folder: section, legacy: false };
 }
 
 const short = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
@@ -47,9 +54,9 @@ const short = (s: string, n = 140) => (s.length > n ? s.slice(0, n - 1) + '…' 
 export async function runRenewalReminders(origin: string) {
   const today = todayIso();
   const rows = await all<any>(
-    `SELECT f.id, f.supplier_id, f.question_code, f.name, f.expiry_date, s.name AS supplier, s.lang, s.snapshot_id
+    `SELECT f.id, f.supplier_id, f.question_code, f.name, f.sp_item_id, f.expiry_date, s.name AS supplier, s.lang, s.snapshot_id
      FROM files f JOIN suppliers s ON s.id = f.supplier_id
-     WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare'
+     WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare' AND ${await legacyActiveFilter()}
        AND f.expiry_date <= date(?, '+60 days') AND NOT ${HAS_RENEWAL}`, today);
 
   type Line = DocLine & { section: string; docIt: string };
@@ -64,7 +71,9 @@ export async function runRenewalReminders(origin: string) {
     const it = lang === 'it' ? info : await docInfo(r.snapshot_id, r.question_code, 'it');
     if (!bySupplier.has(r.supplier_id)) bySupplier.set(r.supplier_id, { name: r.supplier, lang, lines: [], fileIds: [] });
     const s = bySupplier.get(r.supplier_id)!;
-    s.lines.push({ supplier: r.supplier, doc: short(info.label), docIt: short(it.label), file: r.name, expiry: r.expiry_date, days, section: info.section });
+    // documento importato dalla vecchia gestione senza file proprio: è nell'archivio della gestione precedente
+    const file = r.sp_item_id ? r.name : lang === 'en' ? 'Previous qualification archive' : 'Archivio gestione precedente';
+    s.lines.push({ supplier: r.supplier, doc: short(info.label), docIt: short(it.label), file, expiry: r.expiry_date, days, section: info.section });
     s.fileIds.push({ id: r.id, stage });
   }
 
@@ -106,7 +115,7 @@ export async function uploadRenewal(supplierId: number, oldId: number, file: Fil
   const info = await docInfo(old.snapshot_id, old.question_code, 'it');
   const folderId = await ensureFolder(supplierId);
   const name = safeName(file.name, 150);
-  const up = await uploadFile(folderId, info.section, `${old.question_code}_${name}`, await file.arrayBuffer(), file.type);
+  const up = await uploadFile(folderId, info.folder, `${old.question_code}_${name}`, await file.arrayBuffer(), file.type);
   // un solo rinnovo in verifica alla volta per documento
   await run(`UPDATE files SET deleted = 1 WHERE replaces_id = ? AND review_status = 'da_verificare'`, oldId);
   const r = await run(

@@ -9,6 +9,8 @@ import { contactsOf, deleteSupplier, ensureFolder, setStatus } from '../../../li
 import { createSnapshot } from '../../../lib/questionnaire';
 import { refreshAndNotify } from '../../../lib/reviews';
 import { mailIntegration, mailInvite } from '../../../lib/mail';
+import { LEGACY_PREFIX, legacyTypes } from '../../../lib/legacy';
+import { daysLeft } from '../../../lib/renewals';
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -69,6 +71,15 @@ if (Astro.request.method === 'POST') {
       if (r.ok) return Astro.redirect(`/admin?eliminato=${encodeURIComponent(r.name)}`);
       errors = [r.error];
     }
+  } else if (action === 'nda') {
+    if (!isAdmin) return Astro.redirect('/admin?err=perm');
+    const v = fd.get('nda') === '1' ? 1 : 0;
+    if (v !== (s.nda ? 1 : 0)) {
+      await run('UPDATE suppliers SET nda = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', v, id);
+      await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
+        id, s.status, s.status, v ? 'NDA presente' : 'NDA tolto', auth.email);
+    }
+    return back('nda');
   } else if (action === 'folder') {
     try { await ensureFolder(id); return back('cartella'); } catch (e) { console.error(e); errors = ['Creazione della cartella SharePoint non riuscita. Verifica la configurazione.']; }
   } else if (action in ACTIONS) {
@@ -103,11 +114,27 @@ const okMsg: Record<string, string> = {
   creato_nofolder: 'Fornitore creato. La cartella SharePoint non è stata creata: riprova con «Crea cartella SharePoint».',
   salvato: 'Anagrafica salvata.', invito: 'Invito inviato.', stato: 'Stato aggiornato.', cartella: 'Cartella SharePoint creata.',
   stato_nomail: 'Stato aggiornato, ma l’e-mail al fornitore non è partita.',
+  nda: 'Flag NDA salvato.',
 };
 const secRows = (await all<any>(
   `SELECT sec.code, sec.label_it, r.progress, r.outcome, r.note, r.reviewer, r.reviewed_at FROM sections sec
    LEFT JOIN section_reviews r ON r.section_code = sec.code AND r.supplier_id = ?
    WHERE sec.parent_code IS NULL ORDER BY sec.sort`, id)).filter((r) => String(s.sections).split(',').includes(r.code));
+// ------------------------------------------------------------------ gestione precedente
+const legacyIds = (await all<{ legacy_id: number }>('SELECT legacy_id FROM legacy_map WHERE supplier_id = ? ORDER BY legacy_id', id)).map((r) => r.legacy_id);
+const lTypes = await legacyTypes();
+const legacyDocs = (await all<any>(
+  `SELECT f.*, (SELECT n.review_status FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 ORDER BY n.id DESC LIMIT 1) AS renewal
+   FROM files f WHERE f.supplier_id = ? AND f.question_code LIKE '${LEGACY_PREFIX}%' AND f.deleted = 0 AND f.superseded = 0
+     AND (f.review_status IS NULL OR f.review_status = 'confermato')`, id))
+  .sort((a, b) => (lTypes.get(a.question_code)?.sort ?? 999) - (lTypes.get(b.question_code)?.sort ?? 999));
+const legacyArchive = await all<any>('SELECT * FROM legacy_files WHERE supplier_id = ? ORDER BY name', id);
+const hasLegacy = legacyIds.length > 0 || legacyDocs.length > 0 || legacyArchive.length > 0;
+const expText = (e: string | null) => {
+  if (!e) return { cls: '', text: 'senza scadenza' };
+  const n = daysLeft(e);
+  return n < 0 ? { cls: 'bad', text: `${fmtDate(e)}, scaduto` } : n <= 60 ? { cls: 'warn', text: `${fmtDate(e)}, tra ${n} gg` } : { cls: '', text: fmtDate(e) };
+};
 const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][])
   .filter(([, a]) => a.from.includes(s.status) && (!a.adminOnly || isAdmin));
 ---
@@ -187,6 +214,38 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
         </table>
       </section>
 
+      {hasLegacy && (
+        <section class="panel">
+          <h2>Gestione precedente</h2>
+          <p class="hint">Dati importati dalla vecchia omologazione in Oracle{legacyIds.length ? ` (ID ${legacyIds.join(', ')})` : ''}. Gli avvisi di scadenza partono solo per i tipi attivati in <a href="/admin/documenti">Rinnovi documenti</a>.</p>
+          <form method="post" class="row ndaform">
+            <input type="hidden" name="action" value="nda" />
+            <label class="check"><input type="checkbox" name="nda" value="1" checked={!!s.nda} disabled={!isAdmin} /> NDA presente</label>
+            {isAdmin && <button class="btn ghost small" type="submit">Salva</button>}
+          </form>
+          {legacyDocs.length > 0 && (
+            <div class="scroll-x"><table class="data">
+              <thead><tr><th>Documento</th><th>Scadenza</th><th>Note</th><th>Rinnovo</th></tr></thead>
+              <tbody>{legacyDocs.map((d) => {
+                const e = expText(d.expiry_date);
+                return (
+                  <tr>
+                    <td>{lTypes.get(d.question_code)?.label_it ?? d.question_code}{d.sp_item_id && <><br /><a href={`/api/file/${d.id}`}><small>{d.name}</small></a></>}</td>
+                    <td class={e.cls}>{e.text}</td>
+                    <td><small>{d.legacy_note ?? ''}</small></td>
+                    <td>{d.renewal === 'da_verificare' ? <span class="secchip sv-corso">in verifica</span> : d.renewal === 'rifiutato' ? <span class="secchip sv-no">rifiutato</span> : <span class="muted">—</span>}</td>
+                  </tr>
+                );
+              })}</tbody>
+            </table></div>
+          )}
+          <h3 class="arch-h">Archivio file</h3>
+          {legacyArchive.length ? (
+            <ul class="plain">{legacyArchive.map((a) => <li><a href={`/api/archivio/${a.id}`}>{a.name}</a> <small class="muted">{a.size ? `${Math.max(1, Math.round(a.size / 1024))} KB` : ''}</small></li>)}</ul>
+          ) : <p class="muted">Nessun file caricato dall’archivio Oracle.</p>}
+        </section>
+      )}
+
       <section class="panel">
         <h2>Anagrafica</h2>
         <form method="post">
@@ -241,6 +300,11 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
 </script>
 <style>
   .head { margin-bottom: 1.4rem; }
+  .ndaform { margin: .4rem 0 1rem; }
+  .ndaform .check { display: flex; gap: .45rem; align-items: center; margin: 0; }
+  .ndaform .check input { width: auto; }
+  .arch-h { margin-top: 1.4rem; font-size: 1rem; }
+  td.bad { color: var(--bad); } td.warn { color: var(--warn); }
   .danger-zone { border: 1px solid var(--bad); background: transparent; }
   .danger-zone h2 { color: var(--bad); }
   .danger-zone .row input { flex: 1 1 280px; width: auto; }

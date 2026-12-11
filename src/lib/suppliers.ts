@@ -48,7 +48,9 @@ export async function deleteSupplier(supplierId: number): Promise<{ ok: true; na
     if (s.sp_folder_id) await deleteItem(s.sp_folder_id);
     else {
       // nessuna cartella registrata: elimina i singoli file caricati
-      for (const f of await all<{ sp_item_id: string }>('SELECT sp_item_id FROM files WHERE supplier_id = ? AND sp_item_id IS NOT NULL', supplierId)) {
+      for (const f of await all<{ sp_item_id: string }>(
+        `SELECT sp_item_id FROM files WHERE supplier_id = ? AND sp_item_id IS NOT NULL
+         UNION ALL SELECT sp_item_id FROM legacy_files WHERE supplier_id = ? AND sp_item_id IS NOT NULL`, supplierId, supplierId)) {
         await deleteItem(f.sp_item_id);
       }
     }
@@ -61,6 +63,8 @@ export async function deleteSupplier(supplierId: number): Promise<{ ok: true; na
   const stmts = [
     d.prepare('DELETE FROM file_reminders WHERE file_id IN (SELECT id FROM files WHERE supplier_id = ?)').bind(supplierId),
     d.prepare('DELETE FROM files WHERE supplier_id = ?').bind(supplierId),
+    d.prepare('DELETE FROM legacy_files WHERE supplier_id = ?').bind(supplierId),
+    d.prepare('DELETE FROM legacy_map WHERE supplier_id = ?').bind(supplierId),
     d.prepare('DELETE FROM answers WHERE supplier_id = ?').bind(supplierId),
     d.prepare('DELETE FROM section_reviews WHERE supplier_id = ?').bind(supplierId),
     d.prepare('DELETE FROM status_history WHERE supplier_id = ?').bind(supplierId),

@@ -16,6 +16,8 @@ interface Env {
   SESSION_HOURS: string;
   MAX_UPLOAD_MB: string;
   DEV_MAIL_LOG: string;
+  /** Secret: abilita /api/import/archivio per il caricamento dell'archivio della gestione precedente */
+  IMPORT_TOKEN?: string;
 }
 
 declare module 'cloudflare:workers' {

@@ -4,6 +4,7 @@ import { all } from '../../lib/db';
 import { CURRENT_FILE } from '../../lib/files';
 import { STATUSES, statusLabel, outcomeClass, outcomeLabel } from '../../lib/status';
 import { fmtDate } from '../../lib/admin';
+import { legacyActiveFilter } from '../../lib/legacy';
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -27,16 +28,20 @@ if (q) {
 }
 const rows = await all<any>(
   `SELECT s.*, t.label AS type_label,
-     (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now')) AS expired_docs
+     (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND ${await legacyActiveFilter()} AND f.expiry_date < date('now')) AS expired_docs
    FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id
-   ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.updated_at DESC LIMIT 500`, ...params);
+   ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.updated_at DESC LIMIT 2000`, ...params);
 const total = [...counts.values()].reduce((a, b) => a + b, 0);
 // Avanzamento e valutazione di ogni sezione
 const secOrder = (await all<any>('SELECT code FROM sections WHERE parent_code IS NULL ORDER BY sort')).map((s) => s.code);
 const reviews = new Map<string, any>();
 if (rows.length) {
-  for (const r of await all<any>(`SELECT * FROM section_reviews WHERE supplier_id IN (${rows.map(() => '?').join(',')})`, ...rows.map((r) => r.id))) {
-    reviews.set(`${r.supplier_id}|${r.section_code}`, r);
+  // a blocchi: D1 accetta al massimo 100 parametri per query
+  for (let i = 0; i < rows.length; i += 90) {
+    const ids = rows.slice(i, i + 90).map((r) => r.id);
+    for (const r of await all<any>(`SELECT * FROM section_reviews WHERE supplier_id IN (${ids.map(() => '?').join(',')})`, ...ids)) {
+      reviews.set(`${r.supplier_id}|${r.section_code}`, r);
+    }
   }
 }
 const secsOf = (r: any) => secOrder.filter((c) => String(r.sections).split(',').includes(c)).map((c) => ({ code: c, rv: reviews.get(`${r.id}|${c}`) }));

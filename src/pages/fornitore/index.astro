@@ -5,6 +5,7 @@ import { t } from '../../lib/i18n';
 import { statusLabel, EDITABLE, type Status } from '../../lib/status';
 import { first } from '../../lib/db';
 import { CURRENT_FILE } from '../../lib/files';
+import { legacyActiveFilter } from '../../lib/legacy';
 
 const auth = Astro.locals.auth!;
 if (auth.kind !== 'supplier') return Astro.redirect('/login');
@@ -30,7 +31,7 @@ const lastNote = supplier.status === 'integrazione'
 const justSent = Astro.url.searchParams.has('inviato');
 // documenti in vigore in scadenza entro 60 giorni o scaduti, senza un rinnovo già caricato
 const expiring = await first<{ n: number }>(
-  `SELECT COUNT(*) n FROM files f WHERE f.supplier_id = ? AND ${CURRENT_FILE} AND f.expiry_date IS NOT NULL
+  `SELECT COUNT(*) n FROM files f WHERE f.supplier_id = ? AND ${CURRENT_FILE} AND ${await legacyActiveFilter()} AND f.expiry_date IS NOT NULL
    AND f.expiry_date <= date('now', '+60 days')
    AND NOT EXISTS (SELECT 1 FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 AND n.review_status IN ('da_verificare', 'confermato'))`, supplier.id);
 ---

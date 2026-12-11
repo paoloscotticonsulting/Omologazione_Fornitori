@@ -97,6 +97,33 @@ npm run preview                     # build + wrangler dev su http://localhost:8
 
 Con `DEV_MAIL_LOG=1` il codice OTP compare nel terminale. Senza SharePoint configurato il caricamento degli allegati restituisce un errore.
 
+## Importazione della vecchia gestione (Oracle)
+
+Una tantum, dopo aver pubblicato questa versione.
+
+1. **Migrazione**: `npm run db:migrate:remote` (applica `0006_vecchia_gestione`: tabelle della gestione precedente, impostazioni, 9 tipologie Oracle mancanti).
+2. **Dati**: genera l'SQL dalle tre estrazioni (serve `pip install openpyxl`) e caricalo su D1:
+   ```
+   python3 scripts/import_vecchia_gestione.py Fornitori.xlsx Doc_scad.xlsx File.xlsx out
+   npx wrangler d1 execute omologazione-fornitori --remote --file=out/import_vecchia_gestione.sql
+   ```
+   L'SQL si può rilanciare: fornitori, contatti e documenti già importati vengono saltati.
+   Controllo: fornitori importati senza accesso (es. e-mail già usata da un fornitore del portale)
+   `npx wrangler d1 execute omologazione-fornitori --remote --command "SELECT id, name FROM suppliers s WHERE legacy_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM supplier_contacts c WHERE c.supplier_id = s.id)"`
+3. **Archivio file**: estrai i blob da `XXC.XXC_DOC_X_FORNITORE_OF` in una cartella per fornitore chiamata con `ID_FORNITORE_OF`
+   (es. `archivio\124\ALSCO.zip`). Imposta nel Worker il secret `IMPORT_TOKEN` (stringa casuale di almeno 24 caratteri), poi:
+   ```
+   python scripts/carica_archivio.py --url https://omologazione-fornitori.paolo-scotti.workers.dev --token <IMPORT_TOKEN> --dir C:\archivio
+   ```
+   I file vanno nella cartella SharePoint del fornitore, sottocartella «Gestione precedente». Esito in `carica_archivio_esito.csv`;
+   si può rilanciare. Limite 95 MB per file (oltre, caricarlo a mano). Finita l'importazione elimina il secret `IMPORT_TOKEN`:
+   senza il secret l'API di caricamento è spenta.
+4. **Avvisi**: in *Rinnovi documenti › Invio mail documenti in scadenza vecchia gestione* si attivano gli avvisi per NDA (responsabili FIN)
+   e DURC (responsabili HSE). Sono spenti all'importazione. All'attivazione i documenti già scaduti ricevono subito l'avviso.
+
+I documenti della vecchia gestione stanno nella tabella `files` con codice `VG-xx` (tipi in `legacy_doc_types`) e usano
+lo stesso flusso di rinnovo dei documenti del portale. I file originali sono in `legacy_files`.
+
 ## Come funziona
 
 ### Accesso

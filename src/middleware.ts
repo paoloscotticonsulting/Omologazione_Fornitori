@@ -2,7 +2,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { SESSION_COOKIE, loadSession } from './lib/auth';
 import { uiLang } from './lib/i18n';
 
-const PUBLIC = [/^\/login\/?$/, /^\/legal\//, /^\/auth\//, /^\/api\/auth\//, /^\/_astro\//, /^\/docs\//];
+const PUBLIC = [/^\/login\/?$/, /^\/legal\//, /^\/auth\//, /^\/api\/auth\//, /^\/api\/import\//, /^\/_astro\//, /^\/docs\//];
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const path = ctx.url.pathname;
