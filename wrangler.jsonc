@@ -6,6 +6,8 @@
   // Entry personalizzato: richieste web (Astro) + controllo giornaliero delle scadenze
   "main": "./src/worker.ts",
   "triggers": { "crons": ["0 6 * * *"] },
+  // Dominio del portale (zona dello stesso account Cloudflare: DNS e certificato li crea Cloudflare)
+  "routes": [{ "pattern": "chromavis-suppliers.com", "custom_domain": true }],
   "observability": { "enabled": true },
   "d1_databases": [
     {
@@ -16,9 +18,9 @@
     }
   ],
   "vars": {
-    // Casella di servizio Microsoft 365 da cui partono OTP e inviti
     // Indirizzo pubblico del portale, usato nei link delle mail inviate dal controllo giornaliero
-    "PORTAL_URL": "https://omologazione-fornitori.paolo-scotti.workers.dev",
+    "PORTAL_URL": "https://chromavis-suppliers.com",
+    // Casella di servizio Microsoft 365 da cui partono OTP e inviti
     "MAIL_SENDER": "procurement@chromavis.com",
     // App registration Entra ID (login personale Chromavis + Graph per mail e SharePoint)
     "ENTRA_TENANT_ID": "09fddab0-fa60-42c0-8c0b-f15f16de085a",
@@ -35,5 +37,5 @@
     // "1" = in sviluppo le mail vengono scritte nel log invece di essere inviate
     "DEV_MAIL_LOG": "0"
   }
-  // Segreti (wrangler secret put): ENTRA_CLIENT_SECRET
+  // Segreti (wrangler secret put): ENTRA_CLIENT_SECRET; IMPORT_TOKEN solo durante il caricamento dell'archivio
 }
