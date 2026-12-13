@@ -27,7 +27,7 @@ function secure(res: Response, isStatic: boolean) {
   let out = res;
   try { out.headers.set('X-Content-Type-Options', 'nosniff'); } catch { out = new Response(res.body, res); } // header immutabili (redirect)
   const h = out.headers;
-  h.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  h.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
   h.set('X-Content-Type-Options', 'nosniff');
   if (!isStatic) {
     h.set('Content-Security-Policy', CSP);
