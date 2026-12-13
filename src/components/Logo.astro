@@ -2,12 +2,13 @@
 interface Props { height?: number; class?: string }
 const { height = 28, class: cls = '' } = Astro.props;
 ---
-<span class={`logo ${cls}`} style={`--h:${height}px`}>
+<span class={`logo lh-${height} ${cls}`}>
   <img class="logo-w" src="/logo-white.png" alt="Chromavis" />
   <img class="logo-b" src="/logo-black.png" alt="" aria-hidden="true" />
 </span>
 <style>
-  .logo { display: inline-block; height: var(--h); line-height: 0; }
+  .logo { display: inline-block; height: var(--h, 28px); line-height: 0; }
+  .lh-20 { --h: 20px; } .lh-22 { --h: 22px; } .lh-24 { --h: 24px; } .lh-28 { --h: 28px; } .lh-54 { --h: 54px; }
   .logo img { height: 100%; width: auto; }
   .logo-b { display: none; }
   :global(:root[data-theme='light']) .logo-w { display: none; }

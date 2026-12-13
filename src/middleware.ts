@@ -4,7 +4,48 @@ import { uiLang } from './lib/i18n';
 
 const PUBLIC = [/^\/login\/?$/, /^\/legal\//, /^\/auth\//, /^\/api\/auth\//, /^\/api\/import\//, /^\/_astro\//, /^\/docs\//];
 
+/**
+ * Header di sicurezza su tutte le risposte (anche redirect ed errori).
+ * CSP rigorosa: nessuno script o stile inline; script e CSS solo dal portale (bundle Astro in /_astro e /theme.js).
+ * I blocchi <script type="application/json"> sono dati, non vengono eseguiti.
+ */
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "object-src 'none'",
+  'upgrade-insecure-requests',
+].join('; ');
+
+function secure(res: Response, isStatic: boolean) {
+  let out = res;
+  try { out.headers.set('X-Content-Type-Options', 'nosniff'); } catch { out = new Response(res.body, res); } // header immutabili (redirect)
+  const h = out.headers;
+  h.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  h.set('X-Content-Type-Options', 'nosniff');
+  if (!isStatic) {
+    h.set('Content-Security-Policy', CSP);
+    h.set('X-Frame-Options', 'DENY');
+    h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    h.set('Cross-Origin-Opener-Policy', 'same-origin');
+    if (!h.has('Cache-Control')) h.set('Cache-Control', 'no-store');
+  }
+  return out;
+}
+
 export const onRequest = defineMiddleware(async (ctx, next) => {
+  const isStatic = /\.(png|svg|ico|css|js|woff2?|pdf)$/.test(ctx.url.pathname);
+  return secure(await handle(ctx, next), isStatic);
+});
+
+const handle: Parameters<typeof defineMiddleware>[0] = async (ctx, next) => {
   const path = ctx.url.pathname;
   ctx.locals.lang = uiLang(ctx.cookies);
 
@@ -26,13 +67,5 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
     }
   }
 
-  const res = await next();
-  if (!isStatic) {
-    res.headers.set('X-Frame-Options', 'DENY');
-    res.headers.set('X-Content-Type-Options', 'nosniff');
-    res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (!res.headers.has('Cache-Control')) res.headers.set('Cache-Control', 'no-store');
-  }
-  return res;
-});
+  return next();
+};

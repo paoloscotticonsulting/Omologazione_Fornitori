@@ -1,4 +1,5 @@
 ---
+import { wCls } from '../../../../lib/pct';
 import Admin from '../../../../layouts/Admin.astro';
 import { loadSupplierContext, qText, sLabel, displayValue, sectionProgress, type Item } from '../../../../lib/questionnaire';
 import { statusLabel, OUTCOMES, OUTCOME_LABEL, outcomeClass, outcomeLabel, type Outcome } from '../../../../lib/status';
@@ -69,7 +70,7 @@ let lastSub = '';
     <div class="row no-print">
       <a class="btn ghost small" href={showHidden ? '?' : '?tutte'}>{showHidden ? 'Solo domande pertinenti' : 'Includi domande non pertinenti'}</a>
       <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>Esporta Excel</a>
-      <button class="btn small" type="button" onclick="window.print()">Stampa o salva PDF</button>
+      <button class="btn small" type="button" id="btn-print">Stampa o salva PDF</button>
     </div>
   </div>
   {ok && <p class="notice ok" role="status">{ok}</p>}
@@ -99,7 +100,7 @@ let lastSub = '';
           </div>
           <div class="secstate">
             <span class={`secchip ${outcomeClass(rv?.outcome)}`}>{outcomeLabel(rv?.outcome)}</span>
-            <div class="row"><div class="bar" style="width:120px"><span style={`width:${p.pct}%`}></span></div><small>{p.pct}% ({p.ok}/{p.tot})</small></div>
+            <div class="row"><div class="bar bw-120"><span class={wCls(p.pct)}></span></div><small>{p.pct}% ({p.ok}/{p.tot})</small></div>
           </div>
         </header>
 
@@ -166,6 +167,7 @@ let lastSub = '';
   })}
 </Admin>
 <script>
+  document.getElementById('btn-print')?.addEventListener('click', () => window.print());
   // Conferma prima di dare l'esito: ogni valutazione blocca la sezione per il fornitore
   document.querySelectorAll<HTMLFormElement>('.evalform').forEach((f) => f.addEventListener('submit', (e) => {
     const b = (e as SubmitEvent).submitter as HTMLButtonElement | null;

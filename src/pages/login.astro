@@ -4,6 +4,7 @@ import Logo from '../components/Logo.astro';
 import Prefs from '../components/Prefs.astro';
 import { t, dictFor } from '../lib/i18n';
 import { cfg } from '../lib/config';
+import { jsonScript } from '../lib/pct';
 
 const auth = Astro.locals.auth;
 const nextQ = Astro.url.searchParams.get('next') ?? '';
@@ -70,12 +71,14 @@ const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, loc
       </footer>
     </div>
   </main>
-  <script is:inline define:vars={{ msgs, hintTpl: d.login_code_hint, ttl: cfg().otpTtlMin, next }}>
-    const $ = (s) => document.querySelector(s);
+  <script type="application/json" id="login-data" set:html={jsonScript({ msgs, hintTpl: d.login_code_hint, ttl: cfg().otpTtlMin, next })} />
+  <script>
+    const { msgs, hintTpl, ttl, next } = JSON.parse(document.getElementById('login-data')!.textContent || '{}');
+    const $ = (s: string) => document.querySelector(s) as any;
     const msg = $('#msg');
     let email = '';
-    const say = (text, bad) => { msg.textContent = text || ''; msg.className = 'msg' + (bad ? ' bad' : ''); };
-    async function post(url, body) {
+    const say = (text: string, bad?: boolean) => { msg.textContent = text || ''; msg.className = 'msg' + (bad ? ' bad' : ''); };
+    async function post(url: string, body: unknown) {
       const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       return r.json().catch(() => ({ error: 'generic' }));
     }
@@ -89,7 +92,7 @@ const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, loc
       say(msgs.sent);
       $('#code').focus();
     }
-    $('#step-email').addEventListener('submit', async (e) => {
+    $('#step-email').addEventListener('submit', async (e: any) => {
       e.preventDefault();
       email = $('#email').value.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say(msgs.email, true);
@@ -97,7 +100,7 @@ const msgs = { email: d.err_email, code: d.err_code, expired: d.err_expired, loc
       await sendCode();
       e.submitter && (e.submitter.disabled = false);
     });
-    $('#step-code').addEventListener('submit', async (e) => {
+    $('#step-code').addEventListener('submit', async (e: any) => {
       e.preventDefault();
       const code = $('#code').value.replace(/\D/g, '');
       if (code.length !== 6) return say(msgs.code, true);

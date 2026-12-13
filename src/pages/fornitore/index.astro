@@ -1,4 +1,5 @@
 ---
+import { pCls } from '../../lib/pct';
 import Supplier from '../../layouts/Supplier.astro';
 import { loadSupplierContext, isAnswered, sLabel, progressOf } from '../../lib/questionnaire';
 import { t } from '../../lib/i18n';
@@ -69,7 +70,7 @@ const expiring = await first<{ n: number }>(
       {[...tops.entries()].map(([code, s]) => {
         const p = s.tot ? Math.round((s.ok / s.tot) * 100) : 100;
         return (
-          <li style={`--p:${p}%`}>
+          <li class={pCls(p)}>
             <a href={`/fornitore/questionario#sec-${code}`}>
               <span class="swatch" aria-hidden="true"></span>
               <span class="name">{s.label}</span>

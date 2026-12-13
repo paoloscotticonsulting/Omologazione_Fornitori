@@ -1,4 +1,5 @@
 ---
+import { hCls, wCls } from '../../lib/pct';
 import Admin from '../../layouts/Admin.astro';
 import { all, first } from '../../lib/db';
 import { STATUSES, statusLabel } from '../../lib/status';
@@ -50,29 +51,29 @@ const days = (v: number | null) => (v == null ? '—' : `${Math.round(v)} gg`);
     <section class="panel">
       <h2>Per stato</h2>
       {STATUSES.map((s) => { const n = byStatus.get(s) ?? 0; return (
-        <div class="hb"><span>{statusLabel(s)}</span><div class="track"><span class={`st-${s}`} style={`width:${(n / Math.max(1, total)) * 100}%`}></span></div><b>{n}</b></div>
+        <div class="hb"><span>{statusLabel(s)}</span><div class="track"><span class={`st-${s} ${wCls((n / Math.max(1, total)) * 100)}`}></span></div><b>{n}</b></div>
       ); })}
     </section>
     <section class="panel">
       <h2>Per tipologia</h2>
-      {byType.length ? byType.map((r) => <div class="hb"><span>{r.label}</span><div class="track"><span style={`width:${(r.n / max(byType)) * 100}%`}></span></div><b>{r.n}</b></div>)
+      {byType.length ? byType.map((r) => <div class="hb"><span>{r.label}</span><div class="track"><span class={wCls((r.n / max(byType)) * 100)}></span></div><b>{r.n}</b></div>)
         : <p class="muted">Nessun dato.</p>}
       <h2 class="mt">Codifica e lingua</h2>
-      <div class="hb"><span>Codificati</span><div class="track"><span style={`width:${((coded?.c ?? 0) / Math.max(1, coded?.n ?? 0)) * 100}%`}></span></div><b>{coded?.c ?? 0}</b></div>
-      <div class="hb"><span>Non codificati</span><div class="track"><span style={`width:${(((coded?.n ?? 0) - (coded?.c ?? 0)) / Math.max(1, coded?.n ?? 0)) * 100}%`}></span></div><b>{(coded?.n ?? 0) - (coded?.c ?? 0)}</b></div>
-      {byLang.map((r) => <div class="hb"><span>Lingua {r.label.toUpperCase()}</span><div class="track"><span style={`width:${(r.n / Math.max(1, total)) * 100}%`}></span></div><b>{r.n}</b></div>)}
+      <div class="hb"><span>Codificati</span><div class="track"><span class={wCls(((coded?.c ?? 0) / Math.max(1, coded?.n ?? 0)) * 100)}></span></div><b>{coded?.c ?? 0}</b></div>
+      <div class="hb"><span>Non codificati</span><div class="track"><span class={wCls((((coded?.n ?? 0) - (coded?.c ?? 0)) / Math.max(1, coded?.n ?? 0)) * 100)}></span></div><b>{(coded?.n ?? 0) - (coded?.c ?? 0)}</b></div>
+      {byLang.map((r) => <div class="hb"><span>Lingua {r.label.toUpperCase()}</span><div class="track"><span class={wCls((r.n / Math.max(1, total)) * 100)}></span></div><b>{r.n}</b></div>)}
     </section>
     <section class="panel">
       <h2>Inviti negli ultimi 12 mesi</h2>
       {monthly.length ? (
         <div class="cols" role="img" aria-label="Inviti per mese">
-          {monthly.map((m) => <div class="col"><b>{m.n}</b><span class="vb" style={`height:${(m.n / max(monthly)) * 100}%`}></span><small>{m.m.slice(5)}/{m.m.slice(2, 4)}</small></div>)}
+          {monthly.map((m) => <div class="col"><b>{m.n}</b><span class={`vb ${hCls((m.n / max(monthly)) * 100)}`}></span><small>{m.m.slice(5)}/{m.m.slice(2, 4)}</small></div>)}
         </div>
       ) : <p class="muted">Nessun invito negli ultimi 12 mesi.</p>}
     </section>
     <section class="panel">
       <h2>Sezioni assegnate</h2>
-      {bySection.map((r) => <div class="hb"><span>{r.code}</span><div class="track"><span style={`width:${(r.n / max(bySection)) * 100}%`}></span></div><b>{r.n}</b></div>)}
+      {bySection.map((r) => <div class="hb"><span>{r.code}</span><div class="track"><span class={wCls((r.n / max(bySection)) * 100)}></span></div><b>{r.n}</b></div>)}
     </section>
   </div>
 

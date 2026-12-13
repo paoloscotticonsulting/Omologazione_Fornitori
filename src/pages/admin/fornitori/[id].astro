@@ -1,4 +1,5 @@
 ---
+import { wCls } from '../../../lib/pct';
 import Admin from '../../../layouts/Admin.astro';
 import SupplierForm from '../../../components/SupplierForm.astro';
 import { all, first, run } from '../../../lib/db';
@@ -150,7 +151,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
     </div>
     <div class="prog">
       <small class="muted">Domande obbligatorie completate</small>
-      <div class="row"><div class="bar" style="width:180px"><span style={`width:${s.progress}%`}></span></div><strong>{s.progress}%</strong></div>
+      <div class="row"><div class="bar bw-180"><span class={wCls(s.progress)}></span></div><strong>{s.progress}%</strong></div>
     </div>
   </div>
 
@@ -205,7 +206,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
             {secRows.map((r) => (
               <tr>
                 <td><a href={`/admin/fornitori/${id}/risposte#sec-${r.code}`}>{r.code}</a> <small class="muted">{r.label_it}</small></td>
-                <td><div class="row"><div class="bar" style="width:80px"><span style={`width:${r.progress ?? 0}%`}></span></div><small>{r.progress ?? 0}%</small></div></td>
+                <td><div class="row"><div class="bar bw-80"><span class={wCls(r.progress ?? 0)}></span></div><small>{r.progress ?? 0}%</small></div></td>
                 <td><span class={`secchip ${outcomeClass(r.outcome)}`}>{outcomeLabel(r.outcome)}</span>{r.note && <p class="secnote">{r.note}</p>}</td>
                 <td>{r.reviewer ? <>{r.reviewer}<br /><small class="muted">{fmtDateTime(r.reviewed_at)}</small></> : '—'}</td>
               </tr>

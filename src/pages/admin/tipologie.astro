@@ -40,7 +40,7 @@ const tags = [...new Set((await all<any>(`SELECT tags FROM questions WHERE tags 
           <tr>
             <td><input form={`t${t.id}`} name="label" type="text" value={t.label} /></td>
             <td><input form={`t${t.id}`} name="tags" type="text" value={t.tags} /></td>
-            <td><input form={`t${t.id}`} name="sort" type="number" value={t.sort} style="width:90px" /></td>
+            <td><input form={`t${t.id}`} name="sort" type="number" value={t.sort} class="bw-90" /></td>
             <td><input form={`t${t.id}`} name="active" type="checkbox" value="1" checked={!!t.active} aria-label="Attiva" /></td>
             <td>{t.n}</td>
             <td class="acts">

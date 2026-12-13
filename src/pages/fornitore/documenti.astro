@@ -1,4 +1,5 @@
 ---
+import { jsonScript } from '../../lib/pct';
 import Supplier from '../../layouts/Supplier.astro';
 import { loadSupplierContext, qText, sLabel } from '../../lib/questionnaire';
 import { all } from '../../lib/db';
@@ -120,7 +121,7 @@ const i18n = { err: d.err_generic, need: d.expiry_needed, future: d.docs_expiry_
     </section>
   )}
 </Supplier>
-<script type="application/json" id="docs-i18n" set:html={JSON.stringify({ ...i18n, maxMb: cfg().maxUploadMb })} />
+<script type="application/json" id="docs-i18n" set:html={jsonScript({ ...i18n, maxMb: cfg().maxUploadMb })} />
 <script>
   const T = JSON.parse(document.getElementById('docs-i18n')!.textContent || '{}');
   const today = new Date().toISOString().slice(0, 10);
