@@ -4,7 +4,7 @@ import { all } from '../../lib/db';
 import { CURRENT_FILE } from '../../lib/files';
 import { fmtDate, fmtDateTime, str } from '../../lib/admin';
 import { sectionsOfUser } from '../../lib/reviews';
-import { legacyActiveFilter, legacyMailGroups, setSetting } from '../../lib/legacy';
+import { LEGACY_MAIL_KEY, legacyMailEnabled, setSetting } from '../../lib/legacy';
 import { canReviewFile, confirmRenewal, daysLeft, docInfo, rejectRenewal, runRenewalReminders, todayIso } from '../../lib/renewals';
 
 const auth = Astro.locals.auth;
@@ -20,13 +20,10 @@ if (Astro.request.method === 'POST') {
   if (action === 'legacy_mail') {
     if (!auth.isAdmin) { msg = 'Funzione riservata agli amministratori.'; bad = true; }
     else {
-      const on: string[] = [];
-      for (const g of await legacyMailGroups()) {
-        const v = fd.get(`g_${g.group}`) === '1';
-        await setSetting(`legacy_mail_${g.group}`, v ? '1' : '0');
-        if (v) on.push(g.group);
-      }
-      msg = on.length ? `Impostazione salvata: avvisi di scadenza della vecchia gestione attivi per ${on.join(' e ')}. Partono con il prossimo controllo.` : 'Impostazione salvata: nessun avviso per i documenti della vecchia gestione.';
+      const on = fd.get('enabled') === '1';
+      await setSetting(LEGACY_MAIL_KEY, on ? '1' : '0');
+      msg = on ? 'Invio scadenze fornitori importati abilitato: le mail partono con il prossimo controllo (o con «Esegui ora il controllo scadenze»).'
+               : 'Invio scadenze fornitori importati disabilitato.';
     }
   } else if (action === 'run') {
     if (!auth.isAdmin) { msg = 'Funzione riservata agli amministratori.'; bad = true; }
@@ -71,7 +68,7 @@ const expRaw = await all<any>(
      (SELECT GROUP_CONCAT(stage, ',') FROM file_reminders r WHERE r.file_id = f.id) AS stages,
      (SELECT n.review_status FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 ORDER BY n.id DESC LIMIT 1) AS renewal
    FROM files f JOIN suppliers s ON s.id = f.supplier_id
-   WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND f.expiry_date <= date(?, '+90 days') AND ${await legacyActiveFilter()} ${supplierFilter ? 'AND f.supplier_id = ?' : ''}
+   WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND f.expiry_date <= date(?, '+90 days') ${supplierFilter ? 'AND f.supplier_id = ?' : ''}
    ORDER BY f.expiry_date`, today, ...(supplierFilter ? [supplierFilter] : []));
 const expiring: any[] = [];
 for (const e of expRaw) {
@@ -79,8 +76,8 @@ for (const e of expRaw) {
   if (!showAll && !mine.has(info.section)) continue;
   expiring.push({ ...e, ...info, days: daysLeft(e.expiry_date, today) });
 }
-const legacyGroups = auth.isAdmin ? await legacyMailGroups() : [];
 const secText = (x: any) => (x.legacy ? `gestione precedente${x.section !== 'VG' ? `, ${x.section}` : ''}` : x.section);
+const legacyOn = await legacyMailEnabled();
 const short = (s: string, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 const reminderText = (s: string | null) => (s ? s.split(',').map(Number).sort((a, b) => b - a).map((n) => (n === 0 ? 'scadenza' : `${n} gg`)).join(', ') : 'nessuno');
 const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.supplier ?? `n. ${supplierFilter}`) : '';
@@ -101,17 +98,16 @@ const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.sup
   )}
   {msg && <p class:list={['notice', bad ? 'bad' : 'ok']} role="status">{msg}</p>}
 
-  {auth.isAdmin && legacyGroups.length > 0 && (
+  {auth.isAdmin && (
     <section class="panel">
-      <h2>Invio mail documenti in scadenza vecchia gestione</h2>
-      <p class="muted small">Per i documenti importati dalla gestione precedente gli avvisi di scadenza partono solo per i tipi spuntati qui, con le stesse regole dei documenti del portale (60, 30, 7 giorni e giorno di scadenza; i documenti già scaduti ricevono subito l’avviso di scadenza). L’avviso interno va ai responsabili della sezione indicata. Gli altri documenti della vecchia gestione restano visibili senza avvisi.</p>
       <form method="post" class="lform">
         <input type="hidden" name="action" value="legacy_mail" />
-        {legacyGroups.map((g) => (
-          <label class="check"><input type="checkbox" name={`g_${g.group}`} value="1" checked={g.enabled} /> <strong>{g.group}</strong> <span class="muted">({g.labels}; responsabili {g.group === 'NDA' ? 'FIN' : g.group === 'DURC' ? 'HSE' : '—'})</span></label>
-        ))}
+        <label class="check"><input type="checkbox" name="enabled" value="1" checked={legacyOn} /> <strong>Abilita invio scadenze fornitori importati</strong></label>
         <button class="btn small" type="submit">Salva</button>
       </form>
+      <p class="muted small">{legacyOn
+        ? 'Attivo: per i documenti della vecchia gestione partono gli avvisi al fornitore e al responsabile della sezione del documento (60, 30, 7 giorni e scadenza; i documenti già scaduti ricevono subito l’avviso).'
+        : 'Spento: nessuna mail per i documenti della vecchia gestione e nessun avviso ai fornitori importati. Prima di attivarlo si possono correggere le scadenze dalla scheda del fornitore, riquadro «Gestione precedente».'}</p>
     </section>
   )}
 
@@ -193,7 +189,7 @@ const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.sup
   td.bad { color: var(--bad); } td.warn { color: var(--warn); }
   td.dcol { max-width: 360px; }
   .small { font-size: .88rem; }
-  .lform { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; align-items: center; }
+  .lform { display: flex; flex-wrap: wrap; gap: .6rem 1.6rem; align-items: center; margin-bottom: .4rem; }
   .lform .check { display: flex; gap: .45rem; align-items: center; margin: 0; }
   .lform .check input { width: auto; }
 </style>

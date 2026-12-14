@@ -5,11 +5,13 @@ import { loadSupplierContext } from '../../lib/questionnaire';
 import { t } from '../../lib/i18n';
 import { EDITABLE, type Status } from '../../lib/status';
 import { cfg } from '../../lib/config';
+import { isLegacyOnly } from '../../lib/legacy';
 
 const auth = Astro.locals.auth!;
 if (auth.kind !== 'supplier') return Astro.redirect('/login');
 const ctx = await loadSupplierContext(auth.supplierId);
 if (!ctx) return Astro.redirect('/login');
+if (isLegacyOnly(ctx.supplier as any)) return Astro.redirect('/fornitore');
 const lang = Astro.locals.lang;
 const editable = EDITABLE.includes(ctx.supplier.status as Status);
 ---

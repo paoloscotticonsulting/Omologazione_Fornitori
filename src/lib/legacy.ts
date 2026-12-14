@@ -32,32 +32,21 @@ export async function setSetting(key: string, value: string) {
   await run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, value);
 }
 
-/** Gruppi di avviso della vecchia gestione (NDA, DURC) con lo stato del flag in admin */
-export async function legacyMailGroups() {
-  const groups = await all<{ mail_group: string; labels: string }>(
-    `SELECT mail_group, GROUP_CONCAT(label_it, ', ') AS labels FROM legacy_doc_types WHERE mail_group IS NOT NULL GROUP BY mail_group ORDER BY MIN(sort)`);
-  const out: { group: string; labels: string; enabled: boolean }[] = [];
-  for (const g of groups) out.push({ group: g.mail_group, labels: g.labels, enabled: (await getSetting(`legacy_mail_${g.mail_group}`, '0')) === '1' });
-  return out;
-}
+/** Fornitore importato dalla vecchia gestione che non è stato invitato al nuovo questionario: nessuna azione richiesta */
+export const isLegacyOnly = (s: { legacy_id?: number | null; snapshot_id?: number | null } | null | undefined) =>
+  !!s && s.legacy_id != null && s.snapshot_id == null;
 
-/** Codici documento della vecchia gestione per cui l'invio degli avvisi è attivo */
-export async function enabledLegacyCodes(): Promise<string[]> {
-  const on = (await legacyMailGroups()).filter((g) => g.enabled).map((g) => g.group);
-  if (!on.length) return [];
-  return (await all<{ code: string }>(`SELECT code FROM legacy_doc_types WHERE mail_group IN (${on.map(() => '?').join(',')})`, ...on)).map((r) => r.code);
+/** Flag "Abilita invio scadenze fornitori importati" (Rinnovi documenti) */
+export const LEGACY_MAIL_KEY = 'legacy_mail_enabled';
+export async function legacyMailEnabled() {
+  return (await getSetting(LEGACY_MAIL_KEY, '0')) === '1';
 }
-
 /**
- * Condizione SQL (alias f): esclude i documenti della vecchia gestione il cui avviso non è attivo.
- * I codici sono letti dalla tabella legacy_doc_types (valori fissi), quindi è sicuro inserirli nel testo SQL.
+ * Condizione SQL (alias f): con il flag spento esclude i documenti della vecchia gestione.
+ * Si usa per le mail di scadenza e per gli avvisi mostrati ai fornitori; le pagine interne li mostrano sempre.
  */
-export async function legacyActiveFilter() {
-  const codes = await enabledLegacyCodes();
-  const list = codes.map((c) => `'${c.replace(/'/g, "''")}'`).join(',');
-  return codes.length
-    ? `(f.question_code NOT LIKE '${LEGACY_PREFIX}%' OR f.question_code IN (${list}))`
-    : `f.question_code NOT LIKE '${LEGACY_PREFIX}%'`;
+export async function legacyMailFilter() {
+  return (await legacyMailEnabled()) ? '1 = 1' : `f.question_code NOT LIKE '${LEGACY_PREFIX}%'`;
 }
 
 export const legacyLabel = (t: LegacyType | null | undefined, code: string, lang: 'it' | 'en') =>

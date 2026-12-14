@@ -8,7 +8,7 @@ import { ensureFolder } from './suppliers';
 import { safeName, uploadFile } from './graph';
 import { canReview } from './reviews';
 import type { AuthContext } from './auth';
-import { isLegacyCode, legacyActiveFilter, legacyLabel, legacyType, LEGACY_FOLDER, LEGACY_SECTION } from './legacy';
+import { isLegacyCode, legacyLabel, legacyMailFilter, legacyType, LEGACY_FOLDER, LEGACY_SECTION } from './legacy';
 
 /** Giorni di preavviso: un avviso per ogni soglia, più quello del giorno di scadenza */
 export const STAGES = [60, 30, 7, 0] as const;
@@ -56,7 +56,7 @@ export async function runRenewalReminders(origin: string) {
   const rows = await all<any>(
     `SELECT f.id, f.supplier_id, f.question_code, f.name, f.sp_item_id, f.expiry_date, s.name AS supplier, s.lang, s.snapshot_id
      FROM files f JOIN suppliers s ON s.id = f.supplier_id
-     WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare' AND ${await legacyActiveFilter()}
+     WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare' AND ${await legacyMailFilter()}
        AND f.expiry_date <= date(?, '+60 days') AND NOT ${HAS_RENEWAL}`, today);
 
   type Line = DocLine & { section: string; docIt: string };

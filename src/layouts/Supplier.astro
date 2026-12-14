@@ -3,12 +3,17 @@ import Base from './Base.astro';
 import Logo from '../components/Logo.astro';
 import Prefs from '../components/Prefs.astro';
 import { t } from '../lib/i18n';
+import { first } from '../lib/db';
+import { isLegacyOnly } from '../lib/legacy';
 interface Props { title?: string; company: string }
 const lang = Astro.locals.lang;
 const path = Astro.url.pathname;
+const auth = Astro.locals.auth;
+// fornitori della vecchia gestione senza nuovo questionario: niente scheda Questionario
+const sup = auth?.kind === 'supplier' ? await first<any>('SELECT legacy_id, snapshot_id FROM suppliers WHERE id = ?', auth.supplierId) : null;
 const nav = [
   { href: '/fornitore', label: t(lang, 'nav_home'), on: path === '/fornitore' || path === '/fornitore/' },
-  { href: '/fornitore/questionario', label: t(lang, 'nav_q'), on: path.startsWith('/fornitore/questionario') },
+  ...(isLegacyOnly(sup) ? [] : [{ href: '/fornitore/questionario', label: t(lang, 'nav_q'), on: path.startsWith('/fornitore/questionario') }]),
   { href: '/fornitore/documenti', label: t(lang, 'nav_docs'), on: path.startsWith('/fornitore/documenti') },
 ];
 ---

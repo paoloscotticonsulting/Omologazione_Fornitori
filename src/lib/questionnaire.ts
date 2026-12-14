@@ -234,6 +234,7 @@ export function sectionProgress(items: Item[], visible: Set<string>, answers: Ma
 export async function refreshProgress(supplierId: number) {
   const ctx = await loadSupplierContext(supplierId);
   if (!ctx) return 0;
+  if ((ctx.supplier as any).legacy_id != null && !ctx.supplier.snapshot_id) return 100; // vecchia gestione: omologazione già completa
   const p = progressOf(ctx.items, ctx.visible, ctx.answers, ctx.files);
   await run('UPDATE suppliers SET progress = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', p, supplierId);
   for (const [code, s] of sectionProgress(ctx.items, ctx.visible, ctx.answers, ctx.files)) {

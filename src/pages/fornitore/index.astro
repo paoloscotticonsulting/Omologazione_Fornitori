@@ -6,7 +6,7 @@ import { t } from '../../lib/i18n';
 import { statusLabel, EDITABLE, type Status } from '../../lib/status';
 import { first } from '../../lib/db';
 import { CURRENT_FILE } from '../../lib/files';
-import { legacyActiveFilter } from '../../lib/legacy';
+import { isLegacyOnly, legacyMailFilter } from '../../lib/legacy';
 
 const auth = Astro.locals.auth!;
 if (auth.kind !== 'supplier') return Astro.redirect('/login');
@@ -15,7 +15,8 @@ if (!ctx) return Astro.redirect('/login');
 const { supplier, items, answers, files, visible } = ctx;
 const lang = Astro.locals.lang;
 const editable = EDITABLE.includes(supplier.status as Status);
-const progress = progressOf(items, visible, answers, files);
+const legacy = isLegacyOnly(supplier as any);
+const progress = legacy ? 100 : progressOf(items, visible, answers, files);
 
 // avanzamento per sezione: le "tessere" della palette
 const tops = new Map<string, { label: string; tot: number; ok: number }>();
@@ -32,7 +33,7 @@ const lastNote = supplier.status === 'integrazione'
 const justSent = Astro.url.searchParams.has('inviato');
 // documenti in vigore in scadenza entro 60 giorni o scaduti, senza un rinnovo già caricato
 const expiring = await first<{ n: number }>(
-  `SELECT COUNT(*) n FROM files f WHERE f.supplier_id = ? AND ${CURRENT_FILE} AND ${await legacyActiveFilter()} AND f.expiry_date IS NOT NULL
+  `SELECT COUNT(*) n FROM files f WHERE f.supplier_id = ? AND ${CURRENT_FILE} AND ${await legacyMailFilter()} AND f.expiry_date IS NOT NULL
    AND f.expiry_date <= date('now', '+60 days')
    AND NOT EXISTS (SELECT 1 FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 AND n.review_status IN ('da_verificare', 'confermato'))`, supplier.id);
 ---
@@ -41,10 +42,19 @@ const expiring = await first<{ n: number }>(
     <div class="intro-text">
       <h1>{t(lang, 'welcome')}, {supplier.name}</h1>
       {justSent && <p class="notice ok" role="status">{t(lang, 'submit_done')}</p>}
-      {(expiring?.n ?? 0) > 0 && <p class="notice warn"><a href="/fornitore/documenti">{t(lang, 'docs_alert').replace('{n}', String(expiring!.n))}</a></p>}
+      {(expiring?.n ?? 0) > 0 && <p class="notice warn"><a href="/fornitore/documenti">{expiring!.n === 1 ? t(lang, 'docs_alert1') : t(lang, 'docs_alert').replace('{n}', String(expiring!.n))}</a></p>}
       {lastNote?.note && <div class="notice warn"><p><strong>{t(lang, 'integration_note')}</strong></p><p>{lastNote.note}</p></div>}
-      <p class="lead">{t(lang, 'intro')}</p>
-      <p>{t(lang, 'intro_steps')}</p>
+      {legacy ? (
+        <>
+          <p class="lead">{t(lang, 'legacy_intro')}</p>
+          <p>{t(lang, 'legacy_steps')}</p>
+        </>
+      ) : (
+        <>
+          <p class="lead">{t(lang, 'intro')}</p>
+          <p>{t(lang, 'intro_steps')}</p>
+        </>
+      )}
       <p class="notice">{t(lang, 'validity_note')}</p>
     </div>
     <figure class="intro-img">
@@ -80,7 +90,9 @@ const expiring = await first<{ n: number }>(
         );
       })}
     </ol>
-    <a class="btn" href="/fornitore/questionario">{editable ? t(lang, 'open_q') : t(lang, 'view_q')}</a>
+    {legacy
+      ? <a class="btn" href="/fornitore/documenti">{t(lang, 'legacy_docs_btn')}</a>
+      : <a class="btn" href="/fornitore/questionario">{editable ? t(lang, 'open_q') : t(lang, 'view_q')}</a>}
   </section>
 </Supplier>
 <style>

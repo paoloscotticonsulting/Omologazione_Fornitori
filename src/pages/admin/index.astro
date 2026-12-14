@@ -5,7 +5,6 @@ import { all } from '../../lib/db';
 import { CURRENT_FILE } from '../../lib/files';
 import { STATUSES, statusLabel, outcomeClass, outcomeLabel } from '../../lib/status';
 import { fmtDate } from '../../lib/admin';
-import { legacyActiveFilter } from '../../lib/legacy';
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -29,7 +28,7 @@ if (q) {
 }
 const rows = await all<any>(
   `SELECT s.*, t.label AS type_label,
-     (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND ${await legacyActiveFilter()} AND f.expiry_date < date('now')) AS expired_docs
+     (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now')) AS expired_docs
    FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id
    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.updated_at DESC LIMIT 2000`, ...params);
 const total = [...counts.values()].reduce((a, b) => a + b, 0);

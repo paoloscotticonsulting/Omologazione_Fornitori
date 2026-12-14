@@ -110,16 +110,15 @@ Una tantum, dopo aver pubblicato questa versione.
    L'SQL si può rilanciare: fornitori, contatti e documenti già importati vengono saltati.
    Controllo: fornitori importati senza accesso (es. e-mail già usata da un fornitore del portale)
    `npx wrangler d1 execute omologazione-fornitori --remote --command "SELECT id, name FROM suppliers s WHERE legacy_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM supplier_contacts c WHERE c.supplier_id = s.id)"`
-3. **Archivio file**: estrai i blob da `XXC.XXC_DOC_X_FORNITORE_OF` in una cartella per fornitore chiamata con `ID_FORNITORE_OF`
-   (es. `archivio\124\ALSCO.zip`). Imposta nel Worker il secret `IMPORT_TOKEN` (stringa casuale di almeno 24 caratteri), poi:
+3. **Archivio file**: estrai i blob da `XXC.XXC_DOC_X_FORNITORE_OF` in un'unica cartella, con nome `ID_FORNITORE_OF@FILENAME`
+   (es. `archivio\124@ALSCO.zip`; va bene anche una sottocartella per ID). Imposta nel Worker il secret `IMPORT_TOKEN` (stringa casuale di almeno 24 caratteri), poi:
    ```
-   python scripts/carica_archivio.py --url https://omologazione-fornitori.paolo-scotti.workers.dev --token <IMPORT_TOKEN> --dir C:\archivio
+   python scripts/carica_archivio.py --url https://chromavis-suppliers.com --token <IMPORT_TOKEN> --dir C:\archivio
    ```
    I file vanno nella cartella SharePoint del fornitore, sottocartella «Gestione precedente». Esito in `carica_archivio_esito.csv`;
    si può rilanciare. Limite 95 MB per file (oltre, caricarlo a mano). Finita l'importazione elimina il secret `IMPORT_TOKEN`:
    senza il secret l'API di caricamento è spenta.
-4. **Avvisi**: in *Rinnovi documenti › Invio mail documenti in scadenza vecchia gestione* si attivano gli avvisi per NDA (responsabili FIN)
-   e DURC (responsabili HSE). Sono spenti all'importazione. All'attivazione i documenti già scaduti ricevono subito l'avviso.
+4. **Avvisi**: in *Rinnovi documenti* il flag «Abilita invio scadenze fornitori importati» (spento all'avvio, migrazione 0008) attiva gli avvisi per tutti i documenti della vecchia gestione con scadenza (60, 30, 7 giorni e scadenza), al fornitore e ai responsabili della sezione del tipo documento (`legacy_doc_types.section_code`, migrazione 0007; senza sezione: amministratori). Prima di attivarlo le scadenze si correggono dalla scheda fornitore, riquadro «Gestione precedente». I fornitori importati non invitati al nuovo questionario risultano completi al 100% e non vedono la scheda Questionario.
 
 I documenti della vecchia gestione stanno nella tabella `files` con codice `VG-xx` (tipi in `legacy_doc_types`) e usano
 lo stesso flusso di rinnovo dei documenti del portale. I file originali sono in `legacy_files`.

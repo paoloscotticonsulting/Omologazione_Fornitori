@@ -11,7 +11,7 @@ import { createSnapshot } from '../../../lib/questionnaire';
 import { refreshAndNotify } from '../../../lib/reviews';
 import { mailIntegration, mailInvite } from '../../../lib/mail';
 import { LEGACY_PREFIX, legacyTypes } from '../../../lib/legacy';
-import { daysLeft } from '../../../lib/renewals';
+import { canReviewFile, daysLeft } from '../../../lib/renewals';
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -72,6 +72,22 @@ if (Astro.request.method === 'POST') {
       if (r.ok) return Astro.redirect(`/admin?eliminato=${encodeURIComponent(r.name)}`);
       errors = [r.error];
     }
+  } else if (action === 'legacy_exp') {
+    // correzione della scadenza di un documento della vecchia gestione (amministratori o responsabili della sezione)
+    const fid = Number(fd.get('file_id'));
+    const raw = String(fd.get('expiry') ?? '').trim();
+    const doc = await first<any>(`SELECT * FROM files WHERE id = ? AND supplier_id = ? AND question_code LIKE '${LEGACY_PREFIX}%' AND deleted = 0`, fid, id);
+    if (!doc || !(await canReviewFile(auth, fid))) return Astro.redirect('/admin?err=perm');
+    if (raw && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) return back('exp_err');
+    const val = raw || null;
+    if (val !== (doc.expiry_date ?? null)) {
+      await run('UPDATE files SET expiry_date = ? WHERE id = ?', val, fid);
+      await run('DELETE FROM file_reminders WHERE file_id = ?', fid); // gli avvisi ripartono dalla nuova data
+      const it = (d: string | null) => (d ? d.split('-').reverse().join('/') : 'senza scadenza');
+      await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
+        id, s.status, s.status, `Scadenza ${(await legacyTypes()).get(doc.question_code)?.label_it ?? doc.question_code} (gestione precedente): ${it(doc.expiry_date)} → ${it(val)}`, auth.email);
+    }
+    return back('exp');
   } else if (action === 'nda') {
     if (!isAdmin) return Astro.redirect('/admin?err=perm');
     const v = fd.get('nda') === '1' ? 1 : 0;
@@ -116,6 +132,8 @@ const okMsg: Record<string, string> = {
   salvato: 'Anagrafica salvata.', invito: 'Invito inviato.', stato: 'Stato aggiornato.', cartella: 'Cartella SharePoint creata.',
   stato_nomail: 'Stato aggiornato, ma l’e-mail al fornitore non è partita.',
   nda: 'Flag NDA salvato.',
+  exp: 'Scadenza aggiornata.',
+  exp_err: 'Data non valida.',
 };
 const secRows = (await all<any>(
   `SELECT sec.code, sec.label_it, r.progress, r.outcome, r.note, r.reviewer, r.reviewed_at FROM sections sec
@@ -129,6 +147,8 @@ const legacyDocs = (await all<any>(
    FROM files f WHERE f.supplier_id = ? AND f.question_code LIKE '${LEGACY_PREFIX}%' AND f.deleted = 0 AND f.superseded = 0
      AND (f.review_status IS NULL OR f.review_status = 'confermato')`, id))
   .sort((a, b) => (lTypes.get(a.question_code)?.sort ?? 999) - (lTypes.get(b.question_code)?.sort ?? 999));
+const editable = new Set<number>();
+for (const d of legacyDocs) if (await canReviewFile(auth, d.id)) editable.add(d.id);
 const legacyArchive = await all<any>('SELECT * FROM legacy_files WHERE supplier_id = ? ORDER BY name', id);
 const hasLegacy = legacyIds.length > 0 || legacyDocs.length > 0 || legacyArchive.length > 0;
 const expText = (e: string | null) => {
@@ -218,7 +238,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
       {hasLegacy && (
         <section class="panel">
           <h2>Gestione precedente</h2>
-          <p class="hint">Dati importati dalla vecchia omologazione in Oracle{legacyIds.length ? ` (ID ${legacyIds.join(', ')})` : ''}. Gli avvisi di scadenza partono solo per i tipi attivati in <a href="/admin/documenti">Rinnovi documenti</a>.</p>
+          <p class="hint">Dati importati dalla vecchia omologazione in Oracle{legacyIds.length ? ` (ID ${legacyIds.join(', ')})` : ''}. Gli avvisi di scadenza vanno al fornitore e ai responsabili della sezione del documento quando è attivo «Abilita invio scadenze fornitori importati» in <a href="/admin/documenti">Rinnovi documenti</a>. Lasciando vuota la data il documento diventa senza scadenza.</p>
           <form method="post" class="row ndaform">
             <input type="hidden" name="action" value="nda" />
             <label class="check"><input type="checkbox" name="nda" value="1" checked={!!s.nda} disabled={!isAdmin} /> NDA presente</label>
@@ -232,7 +252,17 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
                 return (
                   <tr>
                     <td>{lTypes.get(d.question_code)?.label_it ?? d.question_code}{d.sp_item_id && <><br /><a href={`/api/file/${d.id}`}><small>{d.name}</small></a></>}</td>
-                    <td class={e.cls}>{e.text}</td>
+                    <td class={e.cls}>
+                      {editable.has(d.id) ? (
+                        <form method="post" class="expform">
+                          <input type="hidden" name="action" value="legacy_exp" />
+                          <input type="hidden" name="file_id" value={d.id} />
+                          <input type="date" name="expiry" value={d.expiry_date ?? ''} aria-label="Scadenza" />
+                          <button class="btn ghost small" type="submit">Salva</button>
+                          <small>{e.text}</small>
+                        </form>
+                      ) : e.text}
+                    </td>
                     <td><small>{d.legacy_note ?? ''}</small></td>
                     <td>{d.renewal === 'da_verificare' ? <span class="secchip sv-corso">in verifica</span> : d.renewal === 'rifiutato' ? <span class="secchip sv-no">rifiutato</span> : <span class="muted">—</span>}</td>
                   </tr>
@@ -305,6 +335,9 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
   .ndaform .check { display: flex; gap: .45rem; align-items: center; margin: 0; }
   .ndaform .check input { width: auto; }
   .arch-h { margin-top: 1.4rem; font-size: 1rem; }
+  .expform { display: flex; flex-wrap: wrap; gap: .3rem .5rem; align-items: center; }
+  .expform input[type=date] { width: auto; padding: .25rem .4rem; }
+  .expform small { flex-basis: 100%; }
   td.bad { color: var(--bad); } td.warn { color: var(--warn); }
   .danger-zone { border: 1px solid var(--bad); background: transparent; }
   .danger-zone h2 { color: var(--bad); }
