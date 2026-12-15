@@ -14,7 +14,7 @@ export interface Section {
   code: string; parent_code: string | null; label_it: string; label_en: string | null; sort: number; conditions: Cond[];
 }
 export interface Question {
-  code: string; section_code: string; group_label: string | null; sort: number; type: string;
+  code: string; section_code: string; group_label: string | null; group_label_en?: string | null; sort: number; type: string;
   text_it: string; text_en: string | null; help_it: string | null; help_en: string | null;
   options: any; default_value: string | null; required: number; show_it: number; show_en: number;
   tags: string[]; conditions: Cond[]; requires_expiry: number;
@@ -40,7 +40,7 @@ export async function loadLive(includeInactive = false): Promise<Snapshot> {
       conditions: parseConds(s.conditions),
     })),
     questions: questions.map((q) => ({
-      code: q.code, section_code: q.section_code, group_label: q.group_label, sort: q.sort, type: q.type,
+      code: q.code, section_code: q.section_code, group_label: q.group_label, group_label_en: q.group_label_en ?? null, sort: q.sort, type: q.type,
       text_it: q.text_it, text_en: q.text_en, help_it: q.help_it, help_en: q.help_en,
       options: parseOptions(q.options), default_value: q.default_value, required: q.required,
       show_it: q.show_it, show_en: q.show_en, tags: splitTags(q.tags), conditions: parseConds(q.conditions),
@@ -65,8 +65,32 @@ export async function loadSnapshot(id: number | null): Promise<Snapshot> {
   if (snapCache.has(id)) return snapCache.get(id)!;
   const row = await first<{ content: string }>('SELECT content FROM snapshots WHERE id = ?', id);
   const snap = row ? (JSON.parse(row.content) as Snapshot) : await loadLive();
+  await addMissingEnglish(snap);
   snapCache.set(id, snap);
   return snap;
+}
+
+/**
+ * Fotografie create prima della traduzione: aggiunge i testi inglesi presi dal questionario corrente,
+ * solo per le domande il cui testo italiano è rimasto identico (stessa domanda, stesse opzioni).
+ */
+async function addMissingEnglish(snap: Snapshot) {
+  if (!snap.questions.some((q) => !q.text_en)) return;
+  const live = new Map((await all<any>('SELECT code, text_it, text_en, help_en, group_label, group_label_en, options FROM questions')).map((q) => [q.code, q]));
+  for (const q of snap.questions) {
+    const l = live.get(q.code);
+    if (!l || l.text_it !== q.text_it || !l.text_en) continue;
+    if (!q.text_en) q.text_en = l.text_en;
+    if (!q.help_en && l.help_en) q.help_en = l.help_en;
+    if (!q.group_label_en && l.group_label === q.group_label) q.group_label_en = l.group_label_en;
+    const lo = parseOptions(l.options), o = q.options ?? {};
+    if (Array.isArray(o.roles) && Array.isArray(lo.roles)) {
+      for (const r of o.roles) if (!r.label_en) r.label_en = lo.roles.find((x: any) => x.label === r.label)?.label_en;
+    }
+    if (Array.isArray(o.fields) && !o.fields_en && JSON.stringify(o.fields) === JSON.stringify(lo.fields)) o.fields_en = lo.fields_en;
+    if (o.patternMsg && !o.patternMsg_en && o.patternMsg === lo.patternMsg) o.patternMsg_en = lo.patternMsg_en;
+    if (o.label_it && !o.label_en && o.label_it === lo.label_it) o.label_en = lo.label_en;
+  }
 }
 
 export function topSection(code: string, snap: Snapshot): Section | undefined {

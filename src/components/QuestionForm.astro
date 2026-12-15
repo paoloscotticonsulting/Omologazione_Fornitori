@@ -27,7 +27,7 @@ for (const it of items) {
   const sub = it.section.parent_code ? it.section : null;
   const key = `${sub?.code ?? ''}|${it.q.group_label ?? ''}`;
   let b = t.blocks.at(-1);
-  if (!b || b.key !== key) t.blocks.push((b = { key, sub, group: it.q.group_label, items: [] }));
+  if (!b || b.key !== key) t.blocks.push((b = { key, sub, group: (qLang === 'en' && it.q.group_label_en) || it.q.group_label, items: [] }));
   b.items.push(it);
 }
 const codesBefore = new Set<string>();
@@ -79,7 +79,7 @@ const i18n = {
               return (
                 <div class:list={['q', { child }]} id={`q-${q.code}`} data-code={q.code} data-type={q.type}
                   data-required={q.required ? '1' : '0'} data-conds={JSON.stringify(q.conditions)}
-                  data-pattern={q.options?.pattern ?? ''} data-sec={t.top.code}>
+                  data-pattern={q.options?.pattern ?? ''} data-pattern-msg={(qLang === 'en' ? q.options?.patternMsg_en : q.options?.patternMsg) ?? ''} data-sec={t.top.code}>
                   <div class="qhead">
                     <span class="qtext" id={`l_${q.code}`}>{qText(q, qLang)}</span>
                     {help && <button type="button" class="helpbtn" aria-expanded="false" aria-controls={hid} title={d.help}><span aria-hidden="true">?</span><span class="visually-hidden">{d.help}</span></button>}
@@ -108,8 +108,8 @@ const i18n = {
                     const o = parseJson<Record<string, string>>(val, {});
                     return (
                       <div class="fields">
-                        {(q.options?.fields ?? []).map((f: string) => (
-                          <label>{f}<input type={q.options?.numeric ? 'number' : 'text'} min="0" data-f={f} value={o[f] ?? ''} disabled={dis} /></label>
+                        {(q.options?.fields ?? []).map((f: string, fi: number) => (
+                          <label>{(qLang === 'en' && q.options?.fields_en?.[fi]) || f}<input type={q.options?.numeric ? 'number' : 'text'} min="0" data-f={f} value={o[f] ?? ''} disabled={dis} /></label>
                         ))}
                       </div>
                     );
@@ -126,7 +126,7 @@ const i18n = {
                               const row = rows.find((x) => x?.role === r.label) ?? {};
                               return (
                                 <tr data-role={r.label}>
-                                  <th scope="row">{r.label}{r.required && <span class="star" title={d.required}> *</span>}</th>
+                                  <th scope="row">{(qLang === 'en' && r.label_en) || r.label}{r.required && <span class="star" title={d.required}> *</span>}</th>
                                   {['nome', 'cognome', 'email', 'telefono'].map((k) => (
                                     <td><input type={k === 'email' ? 'email' : k === 'telefono' ? 'tel' : 'text'} data-k={k} value={row[k] ?? ''} disabled={dis} aria-label={`${r.label} ${k}`} maxlength="200" /></td>
                                   ))}
@@ -363,7 +363,7 @@ const i18n = {
     const touch = (q: HTMLElement) => {
       const pat = q.dataset.pattern;
       const err = q.querySelector<HTMLElement>('.qerr')!;
-      if (pat) { const v = valueOf(q); try { err.textContent = v && !new RegExp(pat).test(v) ? T.pattern_err : ''; } catch { /* */ } }
+      if (pat) { const v = valueOf(q); try { err.textContent = v && !new RegExp(pat).test(v) ? (q.dataset.patternMsg || T.pattern_err) : ''; } catch { /* */ } }
       q.classList.remove('missing');
       recompute();
       if (!editable || q.dataset.type === 'file') return;

@@ -28,8 +28,8 @@ export async function renumber(top: string) {
 export function optionsToText(type: string, o: any): string {
   if (!o) return '';
   if (type === 'select') return (o.options ?? []).join('\n');
-  if (type === 'contacts') return (o.roles ?? []).map((r: any) => r.label + (r.required ? ' *' : '')).join('\n');
-  if (type === 'fields') return (o.fields ?? []).join('\n');
+  if (type === 'contacts') return (o.roles ?? []).map((r: any) => r.label + (r.label_en ? ` | ${r.label_en}` : '') + (r.required ? ' *' : '')).join('\n');
+  if (type === 'fields') return (o.fields ?? []).map((f: string, i: number) => f + (o.fields_en?.[i] ? ` | ${o.fields_en[i]}` : '')).join('\n');
   return '';
 }
 
@@ -38,9 +38,19 @@ export function buildOptions(type: string, fd: FormData): any {
   const s = (k: string) => String(fd.get(k) ?? '').trim();
   switch (type) {
     case 'select': return { options: lines };
-    case 'contacts': return { roles: lines.map((l) => ({ label: l.replace(/\s*\*$/, ''), required: /\*$/.test(l) })) };
-    case 'fields': return { fields: lines, numeric: fd.get('numeric') === '1' };
-    case 'text': return s('pattern') ? { pattern: s('pattern'), patternMsg: s('patternMsg') } : null;
+    case 'contacts': return {
+      roles: lines.map((l) => {
+        const required = /\*$/.test(l);
+        const [it, en] = l.replace(/\s*\*$/, '').split('|').map((x) => x.trim());
+        return { label: it, ...(en ? { label_en: en } : {}), required };
+      }),
+    };
+    case 'fields': {
+      const pairs = lines.map((l) => l.split('|').map((x) => x.trim()));
+      const fields_en = pairs.map((p) => p[1] ?? '');
+      return { fields: pairs.map((p) => p[0]), ...(fields_en.some(Boolean) ? { fields_en } : {}), numeric: fd.get('numeric') === '1' };
+    }
+    case 'text': return s('pattern') ? { pattern: s('pattern'), patternMsg: s('patternMsg'), patternMsg_en: s('patternMsg_en') } : null;
     case 'acknowledge': return { doc_it: s('doc_it'), doc_en: s('doc_en'), label_it: s('label_it'), label_en: s('label_en') };
     default: return null;
   }

@@ -27,7 +27,7 @@ if (Astro.request.method === 'POST') {
   const conds = readConds(fd).filter((c) => c.q !== code);
   after = String(fd.get('after') ?? '');
   const v = {
-    section_code: sectionCode, group_label: str(fd, 'group_label', 300) || null, type,
+    section_code: sectionCode, group_label: str(fd, 'group_label', 300) || null, group_label_en: str(fd, 'group_label_en', 300) || null, type,
     text_it: str(fd, 'text_it', 4000), help_it: str(fd, 'help_it', 4000) || null,
     text_en: str(fd, 'text_en', 4000) || null, help_en: str(fd, 'help_en', 4000) || null,
     options: buildOptions(type, fd), default_value: str(fd, 'default_value', 500) || null,
@@ -53,12 +53,12 @@ if (Astro.request.method === 'POST') {
       const list = await questionsOfTop(top);
       const ref = list.find((x) => x.code === after);
       const sort = ref ? ref.sort + 5 : (list.at(-1)?.sort ?? 0) + 10;
-      await run(`INSERT INTO questions (code, section_code, group_label, sort, type, text_it, help_it, text_en, help_en, options, default_value, required, show_it, show_en, tags, conditions, requires_expiry)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, v.section_code, v.group_label, sort, v.type, v.text_it, v.help_it, v.text_en, v.help_en,
+      await run(`INSERT INTO questions (code, section_code, group_label, group_label_en, sort, type, text_it, help_it, text_en, help_en, options, default_value, required, show_it, show_en, tags, conditions, requires_expiry)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, code, v.section_code, v.group_label, v.group_label_en, sort, v.type, v.text_it, v.help_it, v.text_en, v.help_en,
         optJson, v.default_value, v.required, v.show_it, v.show_en, v.tags, condJson, v.requires_expiry);
     } else {
-      await run(`UPDATE questions SET section_code=?, group_label=?, type=?, text_it=?, help_it=?, text_en=?, help_en=?, options=?, default_value=?, required=?, show_it=?, show_en=?, tags=?, conditions=?, requires_expiry=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
-        v.section_code, v.group_label, v.type, v.text_it, v.help_it, v.text_en, v.help_en, optJson, v.default_value, v.required, v.show_it, v.show_en, v.tags, condJson, v.requires_expiry, q.id);
+      await run(`UPDATE questions SET section_code=?, group_label=?, group_label_en=?, type=?, text_it=?, help_it=?, text_en=?, help_en=?, options=?, default_value=?, required=?, show_it=?, show_en=?, tags=?, conditions=?, requires_expiry=?, updated_at=CURRENT_TIMESTAMP WHERE id=?`,
+        v.section_code, v.group_label, v.group_label_en, v.type, v.text_it, v.help_it, v.text_en, v.help_en, optJson, v.default_value, v.required, v.show_it, v.show_en, v.tags, condJson, v.requires_expiry, q.id);
       const oldTop = tm.get(q.section_code);
       if (oldTop && oldTop !== top) await renumber(oldTop);
     }
@@ -113,6 +113,8 @@ const nextCode = isNew && !q.code ? (() => {
       <div class="field">
         <label for="group_label">Intestazione di gruppo <small>(facoltativa, es. «Domande riferite alla sola fornitura di servizi in appalto»)</small></label>
         <input id="group_label" name="group_label" type="text" value={q.group_label ?? ''} />
+        <label for="group_label_en">Intestazione di gruppo in inglese</label>
+        <input id="group_label_en" name="group_label_en" type="text" value={q.group_label_en ?? ''} />
       </div>
     </section>
 
@@ -147,13 +149,14 @@ const nextCode = isNew && !q.code ? (() => {
         </div>
       </div>
       <div class="field" data-only="select contacts fields">
-        <label for="options">Opzioni <small data-hint="select">un valore per riga</small><small data-hint="contacts">una funzione per riga; aggiungi * per renderla obbligatoria</small><small data-hint="fields">un campo per riga</small></label>
+        <label for="options">Opzioni <small data-hint="select">un valore per riga</small><small data-hint="contacts">una funzione per riga, con l’inglese dopo una barra (Vendite | Sales); aggiungi * per renderla obbligatoria</small><small data-hint="fields">un campo per riga, con l’inglese dopo una barra (Totale | Total)</small></label>
         <textarea id="options" name="options">{optionsToText(q.type, opts)}</textarea>
         <label data-only="fields" class="inline"><input type="checkbox" name="numeric" value="1" checked={!!opts.numeric} /> Solo numeri</label>
       </div>
       <div class="grid2" data-only="text">
         <div class="field"><label for="pattern">Validazione (espressione regolare)</label><input id="pattern" name="pattern" type="text" value={opts.pattern ?? ''} placeholder="^\d{9}$" /></div>
         <div class="field"><label for="patternMsg">Messaggio se non valida</label><input id="patternMsg" name="patternMsg" type="text" value={opts.patternMsg ?? ''} /></div>
+        <div class="field"><label for="patternMsg_en">Messaggio se non valida (EN)</label><input id="patternMsg_en" name="patternMsg_en" type="text" value={opts.patternMsg_en ?? ''} /></div>
       </div>
       <div class="grid2" data-only="acknowledge">
         <div class="field"><label for="doc_it">Documento da scaricare (IT)</label><input id="doc_it" name="doc_it" type="text" value={opts.doc_it ?? ''} placeholder="/docs/documento.pdf" /></div>
