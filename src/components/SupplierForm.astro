@@ -1,59 +1,62 @@
 ---
+import { bi } from '../lib/i18n';
 interface Props {
   s: any; contacts: string[]; types: any[]; sections: any[]; errors: string[]; disabled?: boolean;
 }
 const { s, contacts, types, sections, errors, disabled = false } = Astro.props;
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 const sel = new Set(String(s.sections ?? '').split(',').filter(Boolean));
 ---
 {errors.length > 0 && <div class="notice bad" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
 <fieldset disabled={disabled} class="sf">
   <div class="grid2">
     <div class="field">
-      <label for="name">Ragione sociale</label>
+      <label for="name">{tr('Ragione sociale', 'Company name')}</label>
       <input id="name" name="name" type="text" required maxlength="200" value={s.name ?? ''} />
     </div>
     <div class="field">
-      <label for="type_id">Tipologia fornitore</label>
+      <label for="type_id">{tr('Tipologia fornitore', 'Supplier type')}</label>
       <select id="type_id" name="type_id">
-        <option value="">Seleziona…</option>
-        {types.map((t) => <option value={t.id} selected={t.id === s.type_id}>{t.label}{t.active ? '' : ' (disattivata)'}</option>)}
+        <option value="">{tr('Seleziona…', 'Select…')}</option>
+        {types.map((t) => <option value={t.id} selected={t.id === s.type_id}>{t.label}{t.active ? '' : tr(' (disattivata)', ' (inactive)')}</option>)}
       </select>
     </div>
     <div class="field">
-      <label for="email1">E-mail di accesso</label>
+      <label for="email1">{tr('E-mail di accesso', 'Access e-mail')}</label>
       <input id="email1" name="email1" type="email" required value={contacts[0] ?? ''} />
     </div>
     <div class="field">
-      <label for="email2">Seconda e-mail di accesso <small>(facoltativa)</small></label>
+      <label for="email2">{tr('Seconda e-mail di accesso', 'Second access e-mail')} <small>{tr('(facoltativa)', '(optional)')}</small></label>
       <input id="email2" name="email2" type="email" value={contacts[1] ?? ''} />
     </div>
     <div class="field">
-      <span class="lab">Lingua del questionario</span>
+      <span class="lab">{tr('Lingua del questionario', 'Questionnaire language')}</span>
       <div class="checks">
-        <label><input type="radio" name="lang" value="it" checked={(s.lang ?? 'it') === 'it'} /> Italiano</label>
-        <label><input type="radio" name="lang" value="en" checked={s.lang === 'en'} /> Inglese</label>
+        <label><input type="radio" name="lang" value="it" checked={(s.lang ?? 'it') === 'it'} /> {tr('Italiano', 'Italian')}</label>
+        <label><input type="radio" name="lang" value="en" checked={s.lang === 'en'} /> {tr('Inglese', 'English')}</label>
       </div>
     </div>
     <div class="field">
-      <span class="lab">Stato di codifica</span>
+      <span class="lab">{tr('Stato di codifica', 'Coding status')}</span>
       <div class="checks">
-        <label><input type="radio" name="coded" value="0" checked={!s.coded} /> Non codificato</label>
-        <label><input type="radio" name="coded" value="1" checked={!!s.coded} /> Codificato</label>
+        <label><input type="radio" name="coded" value="0" checked={!s.coded} /> {tr('Non codificato', 'Not coded')}</label>
+        <label><input type="radio" name="coded" value="1" checked={!!s.coded} /> {tr('Codificato', 'Coded')}</label>
       </div>
       <div class="oracle" data-oracle>
-        <label for="oracle_code">Codice fornitore Oracle</label>
+        <label for="oracle_code">{tr('Codice fornitore Oracle', 'Oracle supplier code')}</label>
         <input id="oracle_code" name="oracle_code" type="text" maxlength="30" value={s.oracle_code ?? ''} />
       </div>
     </div>
   </div>
   <div class="field">
-    <span class="lab">Sezioni del questionario</span>
+    <span class="lab">{tr('Sezioni del questionario', 'Questionnaire sections')}</span>
     <div class="checks">
-      {sections.map((x) => <label><input type="checkbox" name="sections" value={x.code} checked={sel.has(x.code)} /> {x.code} <small>{x.label_it}</small></label>)}
+      {sections.map((x) => <label><input type="checkbox" name="sections" value={x.code} checked={sel.has(x.code)} /> {x.code} <small>{lang === 'en' && x.label_en ? x.label_en : x.label_it}</small></label>)}
     </div>
   </div>
   <div class="field">
-    <label for="notes">Note interne <small>(non visibili al fornitore)</small></label>
+    <label for="notes">{tr('Note interne', 'Internal notes')} <small>{tr('(non visibili al fornitore)', '(not visible to the supplier)')}</small></label>
     <textarea id="notes" name="notes" maxlength="4000">{s.notes ?? ''}</textarea>
   </div>
 </fieldset>

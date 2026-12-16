@@ -74,7 +74,15 @@ export async function mailIntegration(to: string[], supplierName: string, note: 
 }
 
 /** Avviso interno ai responsabili: una sezione è completa e va valutata */
-export async function mailSectionReady(to: string[], supplierName: string, sectionLabel: string, link: string, origin: string) {
+export async function mailSectionReady(to: string[], supplierName: string, sectionLabel: string, link: string, origin: string, lang: Lang = 'it') {
+  if (lang === 'en') {
+    await sendMail(to, `Qualification ${supplierName}: section ${sectionLabel} to be evaluated`, layout(origin, `
+      <p>Supplier <strong>${escapeHtml(supplierName)}</strong> has completed the <strong>${escapeHtml(sectionLabel)}</strong> section of the qualification questionnaire.</p>
+      <p>As the section owner, please review the answers and attached documents and give the result: Approved, Approved with derogation or Not approved.</p>
+      ${button(link, 'Evaluate the section')}
+      <p>Once evaluated, the section can no longer be changed by the supplier unless it is reopened.</p>`, 'en'));
+    return;
+  }
   await sendMail(to, `Omologazione ${supplierName}: sezione ${sectionLabel} da valutare`, layout(origin, `
     <p>Il fornitore <strong>${escapeHtml(supplierName)}</strong> ha completato la sezione <strong>${escapeHtml(sectionLabel)}</strong> del questionario di omologazione.</p>
     <p>Come responsabile della sezione, ti chiediamo di controllare le risposte e i documenti allegati e di indicare l’esito: Approvato, Approvato con deroga o Non approvato.</p>
@@ -96,9 +104,9 @@ const when = (days: number, lang: Lang) =>
 function docTable(rows: DocLine[], lang: Lang, withSupplier = false) {
   const th = (s: string) => `<th align="left" style="padding:6px 8px;border-bottom:1px solid #ddd;font-size:13px;color:#555">${s}</th>`;
   const td = (s: string, color = '#000') => `<td style="padding:6px 8px;border-bottom:1px solid #eee;font-size:13px;color:${color};vertical-align:top">${s}</td>`;
-  const h = lang === 'en' ? ['Document', 'File', 'Expiry'] : ['Documento', 'File', 'Scadenza'];
+  const h = lang === 'en' ? ['Document', 'File', 'Expiry', 'Supplier'] : ['Documento', 'File', 'Scadenza', 'Fornitore'];
   return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border-collapse:collapse;margin:16px 0">
-    <tr>${withSupplier ? th('Fornitore') : ''}${th(h[0])}${th(h[1])}${th(h[2])}</tr>
+    <tr>${withSupplier ? th(h[3]) : ''}${th(h[0])}${th(h[1])}${th(h[2])}</tr>
     ${rows.map((r) => `<tr>${withSupplier ? td(escapeHtml(r.supplier)) : ''}${td(escapeHtml(r.doc))}${td(escapeHtml(r.file))}${td(`${fmt(r.expiry)}<br>${when(r.days, lang)}`, r.days <= 0 ? '#b23a2c' : '#000')}</tr>`).join('')}
   </table>`;
 }
@@ -126,7 +134,15 @@ export async function mailRenewalSupplier(to: string[], supplierName: string, ro
 }
 
 /** Avviso interno ai responsabili di sezione: documenti dei fornitori in scadenza */
-export async function mailRenewalInternal(to: string[], rows: DocLine[], origin: string) {
+export async function mailRenewalInternal(to: string[], rows: DocLine[], origin: string, lang: Lang = 'it') {
+  if (lang === 'en') {
+    await sendMail(to, 'Supplier qualification: expiring documents', layout(origin, `
+      <p>The following documents of the sections you own are expiring or have expired. The suppliers received the renewal reminder today.</p>
+      ${docTable(rows, 'en', true)}
+      <p>When a supplier uploads the new version you will receive an e-mail to confirm it.</p>
+      ${origin ? button(`${origin}/admin/documenti`, 'Open document renewals') : ''}`, 'en'));
+    return;
+  }
   await sendMail(to, 'Omologazione fornitori: documenti in scadenza', layout(origin, `
     <p>I seguenti documenti delle sezioni di cui sei responsabile sono in scadenza o scaduti. I fornitori hanno ricevuto oggi l’avviso per il rinnovo.</p>
     ${docTable(rows, 'it', true)}
@@ -135,7 +151,15 @@ export async function mailRenewalInternal(to: string[], rows: DocLine[], origin:
 }
 
 /** Avviso interno: un fornitore ha caricato un documento rinnovato da verificare */
-export async function mailRenewalUploaded(to: string[], supplierName: string, doc: string, file: string, expiry: string, origin: string) {
+export async function mailRenewalUploaded(to: string[], supplierName: string, doc: string, file: string, expiry: string, origin: string, lang: Lang = 'it') {
+  if (lang === 'en') {
+    await sendMail(to, `Qualification ${supplierName}: renewed document to be checked`, layout(origin, `
+      <p>Supplier <strong>${escapeHtml(supplierName)}</strong> has uploaded the new version of a document:</p>
+      <p><strong>${escapeHtml(doc)}</strong><br>${escapeHtml(file)}, new expiry date ${fmt(expiry)}</p>
+      <p>Please check it and confirm or reject it.</p>
+      ${button(`${origin}/admin/documenti`, 'Check the document')}`, 'en'));
+    return;
+  }
   await sendMail(to, `Omologazione ${supplierName}: documento rinnovato da verificare`, layout(origin, `
     <p>Il fornitore <strong>${escapeHtml(supplierName)}</strong> ha caricato la nuova versione di un documento:</p>
     <p><strong>${escapeHtml(doc)}</strong><br>${escapeHtml(file)}, nuova scadenza ${fmt(expiry)}</p>

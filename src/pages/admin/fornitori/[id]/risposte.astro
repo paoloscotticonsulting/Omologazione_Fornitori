@@ -5,6 +5,9 @@ import { loadSupplierContext, qText, sLabel, displayValue, sectionProgress, type
 import { statusLabel, OUTCOMES, OUTCOME_LABEL, outcomeClass, outcomeLabel, type Outcome } from '../../../../lib/status';
 import { fmtDate, fmtDateTime, str } from '../../../../lib/admin';
 import { canReview, evaluateSection, reopenSection, reviewersOf } from '../../../../lib/reviews';
+import { bi } from '../../../../lib/i18n';
+const ui = Astro.locals.lang;
+const tr = bi(ui);
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -21,25 +24,26 @@ if (Astro.request.method === 'POST') {
   const note = str(fd, 'note', 4000);
   const progress = sectionProgress(ctx.items, ctx.visible, ctx.answers, ctx.files).get(sec);
   errSec = sec;
-  if (!progress) err = 'Sezione non assegnata a questo fornitore.';
-  else if (!(await canReview(auth, sec))) err = 'Non sei responsabile di questa sezione.';
-  else if (ctx.supplier.status === 'da_invitare') err = 'Il fornitore non è ancora stato invitato.';
+  if (!progress) err = tr('Sezione non assegnata a questo fornitore.', 'Section not assigned to this supplier.');
+  else if (!(await canReview(auth, sec))) err = tr('Non sei responsabile di questa sezione.', 'You are not an owner of this section.');
+  else if (ctx.supplier.status === 'da_invitare') err = tr('Il fornitore non è ancora stato invitato.', 'The supplier has not been invited yet.');
   else if (action === 'reopen') {
-    if (!note) err = 'Scrivi il motivo della riapertura: viene inviato al fornitore.';
+    if (!note) err = tr('Scrivi il motivo della riapertura: viene inviato al fornitore.', 'Write the reason for reopening: it is sent to the supplier.');
     else {
-      try { await reopenSection(id, sec, note, auth.email, Astro.url.origin); okMsg = 'Sezione riaperta: il fornitore ha ricevuto la mail con la nota.'; }
-      catch (e) { console.error(e); okMsg = 'Sezione riaperta, ma la mail al fornitore non è partita.'; }
+      try { await reopenSection(id, sec, note, auth.email, Astro.url.origin); okMsg = tr('Sezione riaperta: il fornitore ha ricevuto la mail con la nota.', 'Section reopened: the supplier has received the e-mail with the note.'); }
+      catch (e) { console.error(e); okMsg = tr('Sezione riaperta, ma la mail al fornitore non è partita.', 'Section reopened, but the e-mail to the supplier was not sent.'); }
     }
   } else if ((OUTCOMES as readonly string[]).includes(action)) {
-    if (progress.pct < 100) err = 'La sezione non è ancora completa: si può valutare quando arriva al 100%.';
-    else if (action !== 'approvato' && !note) err = `Per «${OUTCOME_LABEL[action as Outcome]}» la nota è obbligatoria.`;
-    else { await evaluateSection(id, sec, action as Outcome, note, auth.email); okMsg = `Sezione ${sec}: ${OUTCOME_LABEL[action as Outcome].toLowerCase()}.`; }
+    if (progress.pct < 100) err = tr('La sezione non è ancora completa: si può valutare quando arriva al 100%.', 'The section is not complete yet: it can be evaluated when it reaches 100%.');
+    else if (action !== 'approvato' && !note) err = tr(`Per «${OUTCOME_LABEL[action as Outcome].it}» la nota è obbligatoria.`, `A note is mandatory for «${OUTCOME_LABEL[action as Outcome].en}».`);
+    else { await evaluateSection(id, sec, action as Outcome, note, auth.email); okMsg = tr(`Sezione ${sec}: ${OUTCOME_LABEL[action as Outcome].it.toLowerCase()}.`, `Section ${sec}: ${OUTCOME_LABEL[action as Outcome].en.toLowerCase()}.`); }
   }
   if (!err) return Astro.redirect(`/admin/fornitori/${id}/risposte?ok=${encodeURIComponent(okMsg)}#sec-${sec}`);
 }
 
 ctx = (await loadSupplierContext(id))!;
-const { supplier, items, answers, files, visible, lang, reviews } = ctx;
+const { supplier, items, answers, files, visible, reviews } = ctx;
+const lang = ui;
 const today = new Date().toISOString().slice(0, 10);
 const showHidden = Astro.url.searchParams.has('tutte');
 const ok = Astro.url.searchParams.get('ok');
@@ -60,29 +64,29 @@ for (const g of groups) {
 }
 let lastSub = '';
 ---
-<Admin title={`Risposte – ${supplier.name}`}>
+<Admin title={`${tr('Risposte', 'Answers')} – ${supplier.name}`}>
   <p class="no-print"><a href={`/admin/fornitori/${id}`}>{supplier.name}</a></p>
   <div class="spread">
     <div>
-      <h1>Risposte e valutazione</h1>
-      <p class="muted">{supplier.name}, stato <span class={`badge st-${supplier.status}`}>{statusLabel(supplier.status)}</span>, completamento {supplier.progress}%{supplier.submitted_at ? `, inviato il ${fmtDate(supplier.submitted_at)}` : ''}</p>
+      <h1>{tr('Risposte e valutazione', 'Answers and evaluation')}</h1>
+      <p class="muted">{supplier.name}, {tr('stato', 'status')} <span class={`badge st-${supplier.status}`}>{statusLabel(supplier.status, ui)}</span>, {tr('completamento', 'completion')} {supplier.progress}%{supplier.submitted_at ? tr(`, inviato il ${fmtDate(supplier.submitted_at)}`, `, submitted on ${fmtDate(supplier.submitted_at)}`) : ''}</p>
     </div>
     <div class="row no-print">
-      <a class="btn ghost small" href={showHidden ? '?' : '?tutte'}>{showHidden ? 'Solo domande pertinenti' : 'Includi domande non pertinenti'}</a>
-      <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>Esporta Excel</a>
-      <button class="btn small" type="button" id="btn-print">Stampa o salva PDF</button>
+      <a class="btn ghost small" href={showHidden ? '?' : '?tutte'}>{showHidden ? tr('Solo domande pertinenti', 'Applicable questions only') : tr('Includi domande non pertinenti', 'Include non-applicable questions')}</a>
+      <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>{tr('Esporta Excel', 'Export to Excel')}</a>
+      <button class="btn small" type="button" id="btn-print">{tr('Stampa o salva PDF', 'Print or save as PDF')}</button>
     </div>
   </div>
   {ok && <p class="notice ok" role="status">{ok}</p>}
-  {err && <p class="notice bad" role="alert">Sezione {errSec}: {err}</p>}
+  {err && <p class="notice bad" role="alert">{tr('Sezione', 'Section')} {errSec}: {err}</p>}
 
-  <nav class="secnav no-print" aria-label="Sezioni">
+  <nav class="secnav no-print" aria-label={tr('Sezioni', 'Sections')}>
     {groups.map((g) => {
       const rv = reviews.get(g.top.code);
       return <a class={`secchip ${outcomeClass(rv?.outcome)}`} href={`#sec-${g.top.code}`}><b>{g.top.code}</b>{progress.get(g.top.code)?.pct ?? 0}%</a>;
     })}
   </nav>
-  <p class="muted small">Ogni sezione si valuta quando arriva al 100%. L’esito del fornitore si calcola da solo quando tutte le sezioni sono valutate: basta una sezione non approvata per l’esito «Non approvato», una con deroga per «Approvato con deroga». Le domande non pertinenti sono quelle nascoste al fornitore dalle condizioni.</p>
+  <p class="muted small">{tr('Ogni sezione si valuta quando arriva al 100%. L’esito del fornitore si calcola da solo quando tutte le sezioni sono valutate: basta una sezione non approvata per l’esito «Non approvato», una con deroga per «Approvato con deroga». Le domande non pertinenti sono quelle nascoste al fornitore dalle condizioni.', 'Each section is evaluated when it reaches 100%. The supplier result is calculated automatically when all sections are evaluated: one section not approved gives «Not approved», one with derogation gives «Approved with derogation». Non-applicable questions are those hidden from the supplier by the conditions.')}</p>
 
   {groups.map((g) => {
     const code = g.top.code;
@@ -95,36 +99,36 @@ let lastSub = '';
       <section class={`sec ${outcomeClass(rv?.outcome)}`} id={`sec-${code}`}>
         <header class="sechead">
           <div>
-            <h2>{sLabel(g.top, 'it')}</h2>
-            <p class="muted small">Responsabili: {owners.get(code) || 'nessuno, valutano gli amministratori'}</p>
+            <h2>{sLabel(g.top, ui)}</h2>
+            <p class="muted small">{tr('Responsabili', 'Owners')}: {owners.get(code) || tr('nessuno, valutano gli amministratori', 'none, administrators evaluate')}</p>
           </div>
           <div class="secstate">
-            <span class={`secchip ${outcomeClass(rv?.outcome)}`}>{outcomeLabel(rv?.outcome)}</span>
+            <span class={`secchip ${outcomeClass(rv?.outcome)}`}>{outcomeLabel(rv?.outcome, ui)}</span>
             <div class="row"><div class="bar bw-120"><span class={wCls(p.pct)}></span></div><small>{p.pct}% ({p.ok}/{p.tot})</small></div>
           </div>
         </header>
 
         {rv?.outcome && (
-          <p class="review">Valutata da {rv.reviewer} il {fmtDateTime(rv.reviewed_at)}{rv.note ? <>: <span class="pre">{rv.note}</span></> : '.'}</p>
+          <p class="review">{tr(`Valutata da ${rv.reviewer} il ${fmtDateTime(rv.reviewed_at)}`, `Evaluated by ${rv.reviewer} on ${fmtDateTime(rv.reviewed_at)}`)}{rv.note ? <>: <span class="pre">{rv.note}</span></> : '.'}</p>
         )}
 
         {mine && supplier.status !== 'da_invitare' && (
-          <form method="post" class="evalform no-print">
+          <form method="post" class="evalform no-print" data-confirm-reopen={tr('Riaprire la sezione al fornitore? Riceverà la mail con la nota.', 'Reopen the section to the supplier? They will receive the e-mail with the note.')} data-confirm-outcome={tr('Confermi l’esito «{x}»?', 'Confirm the result «{x}»?')}>
             <input type="hidden" name="section" value={code} />
             {canEval ? (
               <>
-                <label for={`note-${code}`}>Nota <small class="muted">(obbligatoria per deroga, non approvazione e riapertura; in caso di riapertura viene inviata al fornitore)</small></label>
+                <label for={`note-${code}`}>{tr('Nota', 'Note')} <small class="muted">{tr('(obbligatoria per deroga, non approvazione e riapertura; in caso di riapertura viene inviata al fornitore)', '(mandatory for derogation, not approved and reopening; when reopening it is sent to the supplier)')}</small></label>
                 <textarea id={`note-${code}`} name="note" maxlength="4000"></textarea>
                 <div class="row">
-                  <button class="btn ok" name="action" value="approvato">Approvato</button>
-                  <button class="btn deroga" name="action" value="deroga">Approvato con deroga</button>
-                  <button class="btn no" name="action" value="non_approvato">Non approvato</button>
-                  <button class="btn ghost" name="action" value="reopen">Riapri al fornitore</button>
+                  <button class="btn ok" name="action" value="approvato">{tr('Approvato', 'Approved')}</button>
+                  <button class="btn deroga" name="action" value="deroga">{tr('Approvato con deroga', 'Approved with derogation')}</button>
+                  <button class="btn no" name="action" value="non_approvato">{tr('Non approvato', 'Not approved')}</button>
+                  <button class="btn ghost" name="action" value="reopen">{tr('Riapri al fornitore', 'Reopen to supplier')}</button>
                 </div>
-                {rv?.outcome && <p class="hint">Scegliendo un altro esito la valutazione viene sostituita.</p>}
+                {rv?.outcome && <p class="hint">{tr('Scegliendo un altro esito la valutazione viene sostituita.', 'Choosing another result replaces the evaluation.')}</p>}
               </>
             ) : (
-              <p class="hint">La sezione si potrà valutare quando il fornitore l’avrà completata al 100%.</p>
+              <p class="hint">{tr('La sezione si potrà valutare quando il fornitore l’avrà completata al 100%.', 'The section can be evaluated when the supplier has completed it 100%.')}</p>
             )}
           </form>
         )}
@@ -135,14 +139,14 @@ let lastSub = '';
               const q = it.q;
               const subCode = it.section.parent_code ? it.section.code : '';
               const headSub = subCode && subCode !== lastSub; lastSub = subCode;
-              const v = displayValue(q, answers.get(q.code), 'it');
+              const v = displayValue(q, answers.get(q.code), ui);
               const fl = files.get(q.code) ?? [];
               return (
                 <>
-                  {headSub && <tr class="th"><th colspan="3"><h3>{sLabel(it.section, 'it')}</h3></th></tr>}
+                  {headSub && <tr class="th"><th colspan="3"><h3>{sLabel(it.section, ui)}</h3></th></tr>}
                   <tr class:list={[{ hid: !visible.has(q.code) }]}>
                     <td class="code">{q.code}</td>
-                    <td class="qt">{qText(q, lang)}{q.required ? <small class="muted"> (obbligatoria)</small> : null}</td>
+                    <td class="qt">{qText(q, lang)}{q.required ? <small class="muted"> {tr('(obbligatoria)', '(mandatory)')}</small> : null}</td>
                     <td class="val">
                       {v ? <span class="pre">{v}</span> : fl.length ? null : <span class="muted">—</span>}
                       {fl.length > 0 && (
@@ -150,7 +154,7 @@ let lastSub = '';
                           {fl.map((f) => (
                             <li>
                               <a href={`/api/file/${f.id}`}>{f.name}</a>
-                              {f.expiry_date && <small class={f.expiry_date < today ? 'exp bad' : 'exp'}> scad. {fmtDate(f.expiry_date)}</small>}
+                              {f.expiry_date && <small class={f.expiry_date < today ? 'exp bad' : 'exp'}> {tr('scad.', 'exp.')} {fmtDate(f.expiry_date)}</small>}
                             </li>
                           ))}
                         </ul>
@@ -171,7 +175,7 @@ let lastSub = '';
   // Conferma prima di dare l'esito: ogni valutazione blocca la sezione per il fornitore
   document.querySelectorAll<HTMLFormElement>('.evalform').forEach((f) => f.addEventListener('submit', (e) => {
     const b = (e as SubmitEvent).submitter as HTMLButtonElement | null;
-    const msg = b?.value === 'reopen' ? 'Riaprire la sezione al fornitore? Riceverà la mail con la nota.' : `Confermi l’esito «${b?.textContent?.trim()}»?`;
+    const msg = b?.value === 'reopen' ? f.dataset.confirmReopen || '' : (f.dataset.confirmOutcome || '').replace('{x}', b?.textContent?.trim() ?? '');
     if (!confirm(msg)) e.preventDefault();
   }));
 </script>

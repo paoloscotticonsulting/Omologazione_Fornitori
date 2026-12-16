@@ -1,10 +1,13 @@
 ---
 import { wCls } from '../../lib/pct';
+import { bi } from '../../lib/i18n';
 import Admin from '../../layouts/Admin.astro';
 import { all } from '../../lib/db';
 import { CURRENT_FILE } from '../../lib/files';
 import { STATUSES, statusLabel, outcomeClass, outcomeLabel } from '../../lib/status';
 import { fmtDate } from '../../lib/admin';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -50,62 +53,62 @@ const link = (stato: string) => {
   const u = new URLSearchParams(sp); stato ? u.set('stato', stato) : u.delete('stato'); return `/admin?${u}`;
 };
 ---
-<Admin title="Cruscotto">
+<Admin title={tr('Cruscotto', 'Dashboard')}>
   <div class="spread">
-    <h1>Cruscotto omologazioni</h1>
-    {isAdmin && <a class="btn" href="/admin/fornitori/nuovo">Nuovo fornitore</a>}
+    <h1>{tr('Cruscotto omologazioni', 'Qualification dashboard')}</h1>
+    {isAdmin && <a class="btn" href="/admin/fornitori/nuovo">{tr('Nuovo fornitore', 'New supplier')}</a>}
   </div>
-  {sp.get('err') === 'perm' && <p class="notice bad">Questa funzione è riservata agli amministratori.</p>}
-  {sp.get('eliminato') && <p class="notice ok" role="status">Il fornitore «{sp.get('eliminato')}» è stato eliminato con tutti i suoi dati e la cartella SharePoint.</p>}
+  {sp.get('err') === 'perm' && <p class="notice bad">{tr('Questa funzione è riservata agli amministratori.', 'This function is reserved for administrators.')}</p>}
+  {sp.get('eliminato') && <p class="notice ok" role="status">{tr(`Il fornitore «${sp.get('eliminato')}» è stato eliminato con tutti i suoi dati e la cartella SharePoint.`, `Supplier «${sp.get('eliminato')}» has been deleted with all its data and its SharePoint folder.`)}</p>}
 
-  <nav class="tiles" aria-label="Filtra per stato">
-    <a href={link('')} aria-current={!fStatus ? 'true' : undefined}><span class="n">{total}</span><span>Tutti</span></a>
+  <nav class="tiles" aria-label={tr('Filtra per stato', 'Filter by status')}>
+    <a href={link('')} aria-current={!fStatus ? 'true' : undefined}><span class="n">{total}</span><span>{tr('Tutti', 'All')}</span></a>
     {STATUSES.map((s) => (
       <a href={link(s)} aria-current={fStatus === s ? 'true' : undefined} class={`st-${s}`}>
-        <span class="n">{counts.get(s) ?? 0}</span><span>{statusLabel(s)}</span>
+        <span class="n">{counts.get(s) ?? 0}</span><span>{statusLabel(s, lang)}</span>
       </a>
     ))}
   </nav>
 
   <form class="filters row" method="get">
     {fStatus && <input type="hidden" name="stato" value={fStatus} />}
-    <input type="search" name="q" value={q} placeholder="Ragione sociale, codice Oracle o e-mail" aria-label="Cerca" />
-    <select name="tipo" aria-label="Tipologia">
-      <option value="">Tutte le tipologie</option>
+    <input type="search" name="q" value={q} placeholder={tr('Ragione sociale, codice Oracle o e-mail', 'Company name, Oracle code or e-mail')} aria-label={tr('Cerca', 'Search')} />
+    <select name="tipo" aria-label={tr('Tipologia', 'Supplier type')}>
+      <option value="">{tr('Tutte le tipologie', 'All supplier types')}</option>
       {types.map((t) => <option value={t.id} selected={String(t.id) === fType}>{t.label}</option>)}
     </select>
-    <select name="cod" aria-label="Codifica">
-      <option value="">Codificati e non</option>
-      <option value="1" selected={fCoded === '1'}>Codificati</option>
-      <option value="0" selected={fCoded === '0'}>Non codificati</option>
+    <select name="cod" aria-label={tr('Codifica', 'Coding')}>
+      <option value="">{tr('Codificati e non', 'Coded and not coded')}</option>
+      <option value="1" selected={fCoded === '1'}>{tr('Codificati', 'Coded')}</option>
+      <option value="0" selected={fCoded === '0'}>{tr('Non codificati', 'Not coded')}</option>
     </select>
-    <button class="btn ghost" type="submit">Filtra</button>
+    <button class="btn ghost" type="submit">{tr('Filtra', 'Filter')}</button>
   </form>
 
-  <p class="legend">Sezioni:
-    <span class="secchip sv-corso">in corso</span><span class="secchip sv-ok">approvata</span>
-    <span class="secchip sv-deroga">approvata con deroga</span><span class="secchip sv-no">non approvata</span>
+  <p class="legend">{tr('Sezioni:', 'Sections:')}
+    <span class="secchip sv-corso">{tr('in corso', 'in progress')}</span><span class="secchip sv-ok">{tr('approvata', 'approved')}</span>
+    <span class="secchip sv-deroga">{tr('approvata con deroga', 'approved with derogation')}</span><span class="secchip sv-no">{tr('non approvata', 'not approved')}</span>
   </p>
   {rows.length === 0 ? (
-    <p class="empty">Nessun fornitore corrisponde ai filtri. {isAdmin && <a href="/admin/fornitori/nuovo">Inserisci un nuovo fornitore</a>}</p>
+    <p class="empty">{tr('Nessun fornitore corrisponde ai filtri.', 'No supplier matches the filters.')} {isAdmin && <a href="/admin/fornitori/nuovo">{tr('Inserisci un nuovo fornitore', 'Add a new supplier')}</a>}</p>
   ) : (
     <div class="scroll-x">
       <table class="data">
-        <thead><tr><th>Ragione sociale</th><th>Tipologia</th><th>Lingua</th><th>Stato</th><th>Codifica</th><th>Avanzamento</th><th>Sezioni</th><th>Aggiornato</th></tr></thead>
+        <thead><tr><th>{tr('Ragione sociale', 'Company name')}</th><th>{tr('Tipologia', 'Type')}</th><th>{tr('Lingua', 'Language')}</th><th>{tr('Stato', 'Status')}</th><th>{tr('Codifica', 'Coding')}</th><th>{tr('Avanzamento', 'Progress')}</th><th>{tr('Sezioni', 'Sections')}</th><th>{tr('Aggiornato', 'Updated')}</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr class="rowlink" data-href={`/admin/fornitori/${r.id}`}>
-              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? '1 documento scaduto' : `${r.expired_docs} documenti scaduti`}</a>}</td>
+              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? tr('1 documento scaduto', '1 expired document') : tr(`${r.expired_docs} documenti scaduti`, `${r.expired_docs} expired documents`)}</a>}</td>
               <td>{r.type_label ?? '—'}</td>
               <td>{r.lang.toUpperCase()}</td>
-              <td><span class={`badge st-${r.status}`}>{statusLabel(r.status)}</span></td>
-              <td>{r.coded ? `Codificato ${r.oracle_code ?? ''}` : 'Non codificato'}</td>
+              <td><span class={`badge st-${r.status}`}>{statusLabel(r.status, lang)}</span></td>
+              <td>{r.coded ? `${tr('Codificato', 'Coded')} ${r.oracle_code ?? ''}` : tr('Non codificato', 'Not coded')}</td>
               <td><div class="row nowrap"><div class="bar bw-90"><span class={wCls(r.progress)}></span></div><small>{r.progress}%</small></div></td>
               <td>
                 <div class="secchips">
                   {secsOf(r).map(({ code, rv }) => (
                     <a class={`secchip ${outcomeClass(rv?.outcome)}`} href={`/admin/fornitori/${r.id}/risposte#sec-${code}`}
-                      title={`${code}: ${rv?.progress ?? 0}%, ${outcomeLabel(rv?.outcome).toLowerCase()}`}><b>{code}</b>{rv?.progress ?? 0}%</a>
+                      title={`${code}: ${rv?.progress ?? 0}%, ${outcomeLabel(rv?.outcome, lang).toLowerCase()}`}><b>{code}</b>{rv?.progress ?? 0}%</a>
                   ))}
                 </div>
               </td>

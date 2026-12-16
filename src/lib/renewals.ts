@@ -2,7 +2,7 @@ import { all, first, run, nowIso } from './db';
 import { CURRENT_FILE } from './files';
 import { loadSnapshot, qText, topSection, type Lang } from './questionnaire';
 import { contactsOf } from './suppliers';
-import { reviewersOf } from './reviews';
+import { internalRecipients } from './reviews';
 import { mailRenewalInternal, mailRenewalSupplier, mailRenewalUploaded, mailRenewalRejected, type DocLine } from './mail';
 import { ensureFolder } from './suppliers';
 import { safeName, uploadFile } from './graph';
@@ -59,7 +59,7 @@ export async function runRenewalReminders(origin: string) {
      WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare' AND ${await legacyMailFilter()}
        AND f.expiry_date <= date(?, '+60 days') AND NOT ${HAS_RENEWAL}`, today);
 
-  type Line = DocLine & { section: string; docIt: string };
+  type Line = DocLine & { section: string; docIt: string; docEn: string };
   const bySupplier = new Map<number, { name: string; lang: Lang; lines: Line[]; fileIds: { id: number; stage: number }[] }>();
   for (const r of rows) {
     const days = daysLeft(r.expiry_date, today);
@@ -69,16 +69,17 @@ export async function runRenewalReminders(origin: string) {
     const lang: Lang = r.lang === 'en' ? 'en' : 'it';
     const info = await docInfo(r.snapshot_id, r.question_code, lang);
     const it = lang === 'it' ? info : await docInfo(r.snapshot_id, r.question_code, 'it');
+    const en = lang === 'en' ? info : await docInfo(r.snapshot_id, r.question_code, 'en');
     if (!bySupplier.has(r.supplier_id)) bySupplier.set(r.supplier_id, { name: r.supplier, lang, lines: [], fileIds: [] });
     const s = bySupplier.get(r.supplier_id)!;
     // documento importato dalla vecchia gestione senza file proprio: è nell'archivio della gestione precedente
     const file = r.sp_item_id ? r.name : lang === 'en' ? 'Previous qualification archive' : 'Archivio gestione precedente';
-    s.lines.push({ supplier: r.supplier, doc: short(info.label), docIt: short(it.label), file, expiry: r.expiry_date, days, section: info.section });
+    s.lines.push({ supplier: r.supplier, doc: short(info.label), docIt: short(it.label), docEn: short(en.label), file, expiry: r.expiry_date, days, section: info.section });
     s.fileIds.push({ id: r.id, stage });
   }
 
   // Mail ai fornitori
-  const internal = new Map<string, DocLine[]>();
+  const internal = new Map<string, { lang: Lang; lines: DocLine[] }>();
   let suppliersMailed = 0, documents = 0;
   for (const [sid, s] of bySupplier) {
     const to = (await contactsOf(sid)).map((c) => c.email);
@@ -89,17 +90,17 @@ export async function runRenewalReminders(origin: string) {
     } catch (e) { console.error('mail rinnovo fornitore', sid, e); continue; }   // ritenta domani
     for (const f of s.fileIds) { await run('INSERT OR IGNORE INTO file_reminders (file_id, stage, sent_at) VALUES (?,?,?)', f.id, f.stage, nowIso()); documents++; }
     for (const l of s.lines) {
-      let to2 = (await reviewersOf(l.section)).map((u) => u.email);
-      if (!to2.length) to2 = (await all<any>('SELECT email FROM users WHERE is_admin = 1 AND active = 1')).map((u) => u.email);
-      for (const e of to2) {
-        if (!internal.has(e)) internal.set(e, []);
-        internal.get(e)!.push({ ...l, doc: l.docIt });
+      for (const [ul, emails] of await internalRecipients(l.section)) {
+        for (const e of emails) {
+          if (!internal.has(e)) internal.set(e, { lang: ul, lines: [] });
+          internal.get(e)!.lines.push({ ...l, doc: ul === 'en' ? l.docEn : l.docIt });
+        }
       }
     }
   }
   // Mail ai responsabili di sezione: una per persona con tutti i documenti delle sue sezioni
-  for (const [email, lines] of internal) {
-    try { await mailRenewalInternal([email], lines, origin); } catch (e) { console.error('mail rinnovo interna', email, e); }
+  for (const [email, { lang, lines }] of internal) {
+    try { await mailRenewalInternal([email], lines, origin, lang); } catch (e) { console.error('mail rinnovo interna', email, e); }
   }
   console.log(`rinnovi: ${documents} documenti, ${suppliersMailed} fornitori, ${internal.size} responsabili`);
   return { documents, suppliers: suppliersMailed, reviewers: internal.size };
@@ -122,10 +123,12 @@ export async function uploadRenewal(supplierId: number, oldId: number, file: Fil
     `INSERT INTO files (supplier_id, question_code, name, size, mime, sp_item_id, sp_web_url, expiry_date, uploaded_by, replaces_id, review_status)
      VALUES (?,?,?,?,?,?,?,?,?,?, 'da_verificare')`,
     supplierId, old.question_code, name, file.size, file.type, up.id, up.webUrl, expiry, actor, oldId);
-  let to = (await reviewersOf(info.section)).map((u) => u.email);
-  if (!to.length) to = (await all<any>('SELECT email FROM users WHERE is_admin = 1 AND active = 1')).map((u) => u.email);
-  try { if (to.length) await mailRenewalUploaded(to, old.supplier, short(info.label), name, expiry ?? '', origin); }
-  catch (e) { console.error('mail rinnovo caricato', e); }
+  try {
+    for (const [l, to] of await internalRecipients(info.section)) {
+      const label = l === 'it' ? info.label : (await docInfo(old.snapshot_id, old.question_code, 'en')).label;
+      await mailRenewalUploaded(to, old.supplier, short(label), name, expiry ?? '', origin, l);
+    }
+  } catch (e) { console.error('mail rinnovo caricato', e); }
   return { id: Number(r.meta.last_row_id), name, expiry_date: expiry };
 }
 

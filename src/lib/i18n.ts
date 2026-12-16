@@ -7,6 +7,9 @@ export function uiLang(cookies: AstroCookies): Lang {
   return cookies.get(LANG_COOKIE)?.value === 'en' ? 'en' : 'it';
 }
 
+/** Testi bilingui scritti sul posto (area Chromavis): `const tr = bi(lang); tr('Salva', 'Save')` */
+export const bi = (lang: Lang) => (it: string, en: string) => (lang === 'en' ? en : it);
+
 // Testi dell'interfaccia fornitore e login. L'inglese è una prima stesura, da validare.
 const dict = {
   it: {

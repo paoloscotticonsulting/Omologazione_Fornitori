@@ -6,6 +6,9 @@ import { fmtDate, fmtDateTime, str } from '../../lib/admin';
 import { sectionsOfUser } from '../../lib/reviews';
 import { LEGACY_MAIL_KEY, legacyMailEnabled, setSetting } from '../../lib/legacy';
 import { canReviewFile, confirmRenewal, daysLeft, docInfo, rejectRenewal, runRenewalReminders, todayIso } from '../../lib/renewals';
+import { bi } from '../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -18,31 +21,31 @@ if (Astro.request.method === 'POST') {
   const id = Number(fd.get('id'));
   const note = str(fd, 'note', 2000);
   if (action === 'legacy_mail') {
-    if (!auth.isAdmin) { msg = 'Funzione riservata agli amministratori.'; bad = true; }
+    if (!auth.isAdmin) { msg = tr('Funzione riservata agli amministratori.', 'This function is reserved for administrators.'); bad = true; }
     else {
       const on = fd.get('enabled') === '1';
       await setSetting(LEGACY_MAIL_KEY, on ? '1' : '0');
-      msg = on ? 'Invio scadenze fornitori importati abilitato: le mail partono con il prossimo controllo (o con «Esegui ora il controllo scadenze»).'
-               : 'Invio scadenze fornitori importati disabilitato.';
+      msg = on ? tr('Invio scadenze fornitori importati abilitato: le mail partono con il prossimo controllo (o con «Esegui ora il controllo scadenze»).', 'Expiry reminders for imported suppliers enabled: the e-mails go out with the next check (or with «Run the expiry check now»).')
+               : tr('Invio scadenze fornitori importati disabilitato.', 'Expiry reminders for imported suppliers disabled.');
     }
   } else if (action === 'run') {
-    if (!auth.isAdmin) { msg = 'Funzione riservata agli amministratori.'; bad = true; }
+    if (!auth.isAdmin) { msg = tr('Funzione riservata agli amministratori.', 'This function is reserved for administrators.'); bad = true; }
     else {
       const r = await runRenewalReminders(Astro.url.origin);
-      msg = r.documents ? `Controllo eseguito: avvisati ${r.suppliers} fornitori per ${r.documents} documenti e ${r.reviewers} responsabili.` : 'Controllo eseguito: nessun nuovo avviso da inviare oggi.';
+      msg = r.documents ? tr(`Controllo eseguito: avvisati ${r.suppliers} fornitori per ${r.documents} documenti e ${r.reviewers} responsabili.`, `Check completed: ${r.suppliers} suppliers notified for ${r.documents} documents, and ${r.reviewers} owners.`) : tr('Controllo eseguito: nessun nuovo avviso da inviare oggi.', 'Check completed: no new reminders to send today.');
     }
   } else if (action === 'confirm' || action === 'reject') {
-    if (!(await canReviewFile(auth, id))) { msg = 'Non sei responsabile della sezione di questo documento.'; bad = true; }
-    else if (action === 'reject' && !note) { msg = 'Per rifiutare il documento scrivi il motivo: viene inviato al fornitore.'; bad = true; }
+    if (!(await canReviewFile(auth, id))) { msg = tr('Non sei responsabile della sezione di questo documento.', 'You are not an owner of this document’s section.'); bad = true; }
+    else if (action === 'reject' && !note) { msg = tr('Per rifiutare il documento scrivi il motivo: viene inviato al fornitore.', 'To reject the document, write the reason: it is sent to the supplier.'); bad = true; }
     else {
       const ok = action === 'confirm' ? await confirmRenewal(id, auth.email) : await rejectRenewal(id, note, auth.email, Astro.url.origin);
       if (ok) return Astro.redirect(`/admin/documenti?${new URLSearchParams({ ...Object.fromEntries(sp), ok: action })}`);
-      msg = 'Il documento è già stato verificato.'; bad = true;
+      msg = tr('Il documento è già stato verificato.', 'The document has already been checked.'); bad = true;
     }
   }
 }
 const okp = sp.get('ok');
-if (!msg && okp) msg = okp === 'confirm' ? 'Documento confermato: sostituisce la versione precedente.' : 'Documento rifiutato: il fornitore ha ricevuto la mail con il motivo.';
+if (!msg && okp) msg = okp === 'confirm' ? tr('Documento confermato: sostituisce la versione precedente.', 'Document confirmed: it replaces the previous version.') : tr('Documento rifiutato: il fornitore ha ricevuto la mail con il motivo.', 'Document rejected: the supplier has received the e-mail with the reason.');
 
 const showAll = auth.isAdmin || sp.has('tutte');
 const mine = await sectionsOfUser(auth.userId);
@@ -57,7 +60,7 @@ const pendingRaw = await all<any>(
    ORDER BY f.uploaded_at`, ...(supplierFilter ? [supplierFilter] : []));
 const pending: any[] = [];
 for (const p of pendingRaw) {
-  const info = await docInfo(p.snapshot_id, p.question_code, 'it');
+  const info = await docInfo(p.snapshot_id, p.question_code, lang);
   if (!showAll && !mine.has(info.section)) continue;
   pending.push({ ...p, ...info, can: auth.isAdmin || mine.has(info.section) });
 }
@@ -72,29 +75,29 @@ const expRaw = await all<any>(
    ORDER BY f.expiry_date`, today, ...(supplierFilter ? [supplierFilter] : []));
 const expiring: any[] = [];
 for (const e of expRaw) {
-  const info = await docInfo(e.snapshot_id, e.question_code, 'it');
+  const info = await docInfo(e.snapshot_id, e.question_code, lang);
   if (!showAll && !mine.has(info.section)) continue;
   expiring.push({ ...e, ...info, days: daysLeft(e.expiry_date, today) });
 }
-const secText = (x: any) => (x.legacy ? `gestione precedente${x.section !== 'VG' ? `, ${x.section}` : ''}` : x.section);
+const secText = (x: any) => (x.legacy ? `${tr('gestione precedente', 'previous system')}${x.section !== 'VG' ? `, ${x.section}` : ''}` : x.section);
 const legacyOn = await legacyMailEnabled();
 const short = (s: string, n = 110) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
-const reminderText = (s: string | null) => (s ? s.split(',').map(Number).sort((a, b) => b - a).map((n) => (n === 0 ? 'scadenza' : `${n} gg`)).join(', ') : 'nessuno');
-const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.supplier ?? `n. ${supplierFilter}`) : '';
+const reminderText = (s: string | null) => (s ? s.split(',').map(Number).sort((a, b) => b - a).map((n) => (n === 0 ? tr('scadenza', 'expiry') : tr(`${n} gg`, `${n} days`))).join(', ') : tr('nessuno', 'none'));
+const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.supplier ?? `${tr('n.', 'no.')} ${supplierFilter}`) : '';
 ---
-<Admin title="Rinnovi documenti">
+<Admin title={tr('Rinnovi documenti', 'Document renewals')}>
   <div class="spread">
-    <h1>Rinnovi documenti</h1>
+    <h1>{tr('Rinnovi documenti', 'Document renewals')}</h1>
     {auth.isAdmin && (
       <form method="post" class="no-print"><input type="hidden" name="action" value="run" />
-        <button class="btn ghost" type="submit" title="Normalmente il controllo parte da solo ogni mattina">Esegui ora il controllo scadenze</button>
+        <button class="btn ghost" type="submit" title={tr('Normalmente il controllo parte da solo ogni mattina', 'The check normally runs automatically every morning')}>{tr('Esegui ora il controllo scadenze', 'Run the expiry check now')}</button>
       </form>
     )}
   </div>
-  <p>Ogni mattina il portale controlla i documenti con scadenza e avvisa per mail il fornitore e i responsabili della sezione a 60, 30 e 7 giorni e il giorno della scadenza. Il fornitore carica la nuova versione dalla sua pagina Documenti; il responsabile della sezione la conferma o la rifiuta qui. Una volta confermata, la nuova versione sostituisce la precedente, che resta in archivio.</p>
-  {supplierFilter && <p class="notice">Filtrato sul fornitore {supplierName}. <a href="/admin/documenti">Mostra tutti</a></p>}
+  <p>{tr('Ogni mattina il portale controlla i documenti con scadenza e avvisa per mail il fornitore e i responsabili della sezione a 60, 30 e 7 giorni e il giorno della scadenza. Il fornitore carica la nuova versione dalla sua pagina Documenti; il responsabile della sezione la conferma o la rifiuta qui. Una volta confermata, la nuova versione sostituisce la precedente, che resta in archivio.', 'Every morning the portal checks the documents with an expiry date and e-mails the supplier and the section owners 60, 30 and 7 days before and on the expiry date. The supplier uploads the new version from its Documents page; the section owner confirms or rejects it here. Once confirmed, the new version replaces the previous one, which is kept in the archive.')}</p>
+  {supplierFilter && <p class="notice">{tr('Filtrato sul fornitore', 'Filtered on supplier')} {supplierName}. <a href="/admin/documenti">{tr('Mostra tutti', 'Show all')}</a></p>}
   {!auth.isAdmin && (
-    <p class="muted small">{showAll ? <>Stai vedendo tutte le sezioni. <a href="/admin/documenti">Solo le mie sezioni</a></> : <>Stai vedendo solo le sezioni di cui sei responsabile{mine.size ? ` (${[...mine].join(', ')})` : ': nessuna assegnata'}. <a href="?tutte">Mostra tutte</a></>}</p>
+    <p class="muted small">{showAll ? <>{tr('Stai vedendo tutte le sezioni.', 'You are seeing all sections.')} <a href="/admin/documenti">{tr('Solo le mie sezioni', 'My sections only')}</a></> : <>{tr('Stai vedendo solo le sezioni di cui sei responsabile', 'You are seeing only the sections you own')}{mine.size ? ` (${[...mine].join(', ')})` : tr(': nessuna assegnata', ': none assigned')}. <a href="?tutte">{tr('Mostra tutte', 'Show all')}</a></>}</p>
   )}
   {msg && <p class:list={['notice', bad ? 'bad' : 'ok']} role="status">{msg}</p>}
 
@@ -102,39 +105,39 @@ const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.sup
     <section class="panel">
       <form method="post" class="lform">
         <input type="hidden" name="action" value="legacy_mail" />
-        <label class="check"><input type="checkbox" name="enabled" value="1" checked={legacyOn} /> <strong>Abilita invio scadenze fornitori importati</strong></label>
-        <button class="btn small" type="submit">Salva</button>
+        <label class="check"><input type="checkbox" name="enabled" value="1" checked={legacyOn} /> <strong>{tr('Abilita invio scadenze fornitori importati', 'Enable expiry reminders for imported suppliers')}</strong></label>
+        <button class="btn small" type="submit">{tr('Salva', 'Save')}</button>
       </form>
       <p class="muted small">{legacyOn
-        ? 'Attivo: per i documenti della vecchia gestione partono gli avvisi al fornitore e al responsabile della sezione del documento (60, 30, 7 giorni e scadenza; i documenti già scaduti ricevono subito l’avviso).'
-        : 'Spento: nessuna mail per i documenti della vecchia gestione e nessun avviso ai fornitori importati. Prima di attivarlo si possono correggere le scadenze dalla scheda del fornitore, riquadro «Gestione precedente».'}</p>
+        ? tr('Attivo: per i documenti della vecchia gestione partono gli avvisi al fornitore e al responsabile della sezione del documento (60, 30, 7 giorni e scadenza; i documenti già scaduti ricevono subito l’avviso).', 'On: reminders for documents from the previous system go to the supplier and to the owner of the document section (60, 30, 7 days and expiry date; documents already expired receive the reminder immediately).')
+        : tr('Spento: nessuna mail per i documenti della vecchia gestione e nessun avviso ai fornitori importati. Prima di attivarlo si possono correggere le scadenze dalla scheda del fornitore, riquadro «Gestione precedente».', 'Off: no e-mails for documents from the previous system and no alerts to imported suppliers. Before turning it on, expiry dates can be corrected from the supplier record, «Previous system» panel.')}</p>
     </section>
   )}
 
   <section class="panel">
-    <h2>Da verificare <span class="count">{pending.length}</span></h2>
-    {pending.length === 0 ? <p class="muted">Nessun documento rinnovato in attesa di verifica.</p> : (
+    <h2>{tr('Da verificare', 'To be checked')} <span class="count">{pending.length}</span></h2>
+    {pending.length === 0 ? <p class="muted">{tr('Nessun documento rinnovato in attesa di verifica.', 'No renewed documents waiting to be checked.')}</p> : (
       <ul class="plist">
         {pending.map((p) => (
           <li class="pitem">
             <div class="spread">
               <div>
                 <a href={`/admin/fornitori/${p.supplier_id}`}><strong>{p.supplier}</strong></a>
-                <span class="muted">{p.legacy ? `, ${secText(p)}` : `, sezione ${p.section}, domanda ${p.question_code}`}</span>
+                <span class="muted">{p.legacy ? `, ${secText(p)}` : tr(`, sezione ${p.section}, domanda ${p.question_code}`, `, section ${p.section}, question ${p.question_code}`)}</span>
                 <p class="doc">{short(p.label)}</p>
               </div>
-              <small class="muted">Caricato il {fmtDateTime(p.uploaded_at)}</small>
+              <small class="muted">{tr('Caricato il', 'Uploaded on')} {fmtDateTime(p.uploaded_at)}</small>
             </div>
             <div class="versions">
-              <div><span class="vlab">Nuova versione</span><a href={`/api/file/${p.id}`}>{p.name}</a><span>scadenza <strong>{fmtDate(p.expiry_date) || '—'}</strong></span></div>
-              <div class="old"><span class="vlab">Versione in vigore</span>{p.old_id ? <><a href={`/api/file/${p.old_id}`}>{p.old_name}</a><span>scadenza {fmtDate(p.old_expiry) || '—'}</span></> : '—'}</div>
+              <div><span class="vlab">{tr('Nuova versione', 'New version')}</span><a href={`/api/file/${p.id}`}>{p.name}</a><span>{tr('scadenza', 'expiry')} <strong>{fmtDate(p.expiry_date) || '—'}</strong></span></div>
+              <div class="old"><span class="vlab">{tr('Versione in vigore', 'Current version')}</span>{p.old_id ? <><a href={`/api/file/${p.old_id}`}>{p.old_name}</a><span>{tr('scadenza', 'expiry')} {fmtDate(p.old_expiry) || '—'}</span></> : '—'}</div>
             </div>
             {p.can && (
-              <form method="post" class="rform" data-confirm>
+              <form method="post" class="rform" data-confirm data-msg-reason={tr('Scrivi il motivo del rifiuto', 'Write the reason for rejection')} data-msg-reject={tr('Rifiutare il documento? Il fornitore riceverà la mail con il motivo.', 'Reject the document? The supplier will receive the e-mail with the reason.')} data-msg-confirm={tr('Confermare il documento? Sostituirà la versione in vigore.', 'Confirm the document? It will replace the current version.')}>
                 <input type="hidden" name="id" value={p.id} />
-                <input type="text" name="note" maxlength="2000" placeholder="Motivo del rifiuto (obbligatorio per rifiutare, viene inviato al fornitore)" aria-label="Motivo del rifiuto" />
-                <button class="btn ok small" name="action" value="confirm">Conferma</button>
-                <button class="btn no small" name="action" value="reject">Rifiuta</button>
+                <input type="text" name="note" maxlength="2000" placeholder={tr('Motivo del rifiuto (obbligatorio per rifiutare, viene inviato al fornitore)', 'Reason for rejection (mandatory to reject; it is sent to the supplier)')} aria-label={tr('Motivo del rifiuto', 'Reason for rejection')} />
+                <button class="btn ok small" name="action" value="confirm">{tr('Conferma', 'Confirm')}</button>
+                <button class="btn no small" name="action" value="reject">{tr('Rifiuta', 'Reject')}</button>
               </form>
             )}
           </li>
@@ -144,18 +147,18 @@ const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.sup
   </section>
 
   <section class="panel">
-    <h2>Scaduti e in scadenza entro 90 giorni <span class="count">{expiring.length}</span></h2>
-    {expiring.length === 0 ? <p class="muted">Nessun documento in scadenza.</p> : (
+    <h2>{tr('Scaduti e in scadenza entro 90 giorni', 'Expired and expiring within 90 days')} <span class="count">{expiring.length}</span></h2>
+    {expiring.length === 0 ? <p class="muted">{tr('Nessun documento in scadenza.', 'No expiring documents.')}</p> : (
       <div class="scroll-x"><table class="data">
-        <thead><tr><th>Scadenza</th><th>Fornitore</th><th>Documento</th><th>File</th><th>Avvisi inviati</th><th>Rinnovo</th></tr></thead>
+        <thead><tr><th>{tr('Scadenza', 'Expiry')}</th><th>{tr('Fornitore', 'Supplier')}</th><th>{tr('Documento', 'Document')}</th><th>File</th><th>{tr('Avvisi inviati', 'Reminders sent')}</th><th>{tr('Rinnovo', 'Renewal')}</th></tr></thead>
         <tbody>{expiring.map((e) => (
           <tr>
-            <td class={e.days < 0 ? 'bad' : e.days <= 30 ? 'warn' : ''}><strong>{fmtDate(e.expiry_date)}</strong><br /><small>{e.days < 0 ? `scaduto da ${-e.days} gg` : e.days === 0 ? 'scade oggi' : `tra ${e.days} gg`}</small></td>
+            <td class={e.days < 0 ? 'bad' : e.days <= 30 ? 'warn' : ''}><strong>{fmtDate(e.expiry_date)}</strong><br /><small>{e.days < 0 ? tr(`scaduto da ${-e.days} gg`, `expired ${-e.days} days ago`) : e.days === 0 ? tr('scade oggi', 'expires today') : tr(`tra ${e.days} gg`, `in ${e.days} days`)}</small></td>
             <td><a href={`/admin/fornitori/${e.supplier_id}`}>{e.supplier}</a><br /><small class="muted">{secText(e)}</small></td>
             <td class="dcol">{short(e.label, 90)}</td>
-            <td>{e.sp_item_id ? <a href={`/api/file/${e.id}`}>{e.name}</a> : <span class="muted">Archivio gestione precedente</span>}</td>
+            <td>{e.sp_item_id ? <a href={`/api/file/${e.id}`}>{e.name}</a> : <span class="muted">{tr('Archivio gestione precedente', 'Previous system archive')}</span>}</td>
             <td><small>{reminderText(e.stages)}</small></td>
-            <td>{e.renewal === 'da_verificare' ? <span class="secchip sv-corso">in verifica</span> : e.renewal === 'rifiutato' ? <span class="secchip sv-no">rifiutato</span> : <span class="muted">—</span>}</td>
+            <td>{e.renewal === 'da_verificare' ? <span class="secchip sv-corso">{tr('in verifica', 'under review')}</span> : e.renewal === 'rifiutato' ? <span class="secchip sv-no">{tr('rifiutato', 'rejected')}</span> : <span class="muted">—</span>}</td>
           </tr>
         ))}</tbody>
       </table></div>
@@ -166,8 +169,8 @@ const supplierName = supplierFilter ? (pendingRaw[0]?.supplier ?? expRaw[0]?.sup
   document.querySelectorAll<HTMLFormElement>('form[data-confirm]').forEach((f) => f.addEventListener('submit', (e) => {
     const b = (e as SubmitEvent).submitter as HTMLButtonElement | null;
     const note = f.querySelector<HTMLInputElement>('input[name=note]')!;
-    if (b?.value === 'reject' && !note.value.trim()) { e.preventDefault(); note.focus(); note.setCustomValidity('Scrivi il motivo del rifiuto'); note.reportValidity(); setTimeout(() => note.setCustomValidity(''), 2000); return; }
-    if (!confirm(b?.value === 'reject' ? 'Rifiutare il documento? Il fornitore riceverà la mail con il motivo.' : 'Confermare il documento? Sostituirà la versione in vigore.')) e.preventDefault();
+    if (b?.value === 'reject' && !note.value.trim()) { e.preventDefault(); note.focus(); note.setCustomValidity(f.dataset.msgReason || ''); note.reportValidity(); setTimeout(() => note.setCustomValidity(''), 2000); return; }
+    if (!confirm((b?.value === 'reject' ? f.dataset.msgReject : f.dataset.msgConfirm) || '')) e.preventDefault();
   }));
 </script>
 <style>

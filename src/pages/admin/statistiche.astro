@@ -4,12 +4,15 @@ import Admin from '../../layouts/Admin.astro';
 import { all, first } from '../../lib/db';
 import { STATUSES, statusLabel } from '../../lib/status';
 import { fmtDate } from '../../lib/admin';
+import { bi } from '../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 if (Astro.locals.auth?.kind !== 'user') return Astro.redirect('/login');
 
 const byStatus = new Map((await all<any>('SELECT status, COUNT(*) n FROM suppliers GROUP BY status')).map((r) => [r.status, r.n]));
 const total = [...byStatus.values()].reduce((a, b) => a + b, 0);
-const byType = await all<any>(`SELECT COALESCE(t.label, 'Senza tipologia') label, COUNT(*) n FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id GROUP BY 1 ORDER BY n DESC`);
+const byType = await all<any>(`SELECT COALESCE(t.label, '—') label, COUNT(*) n FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id GROUP BY 1 ORDER BY n DESC`);
 const byLang = await all<any>(`SELECT lang label, COUNT(*) n FROM suppliers GROUP BY lang`);
 const coded = await first<any>('SELECT SUM(coded) c, COUNT(*) n FROM suppliers');
 const times = await first<any>(
@@ -25,7 +28,7 @@ const expiring = await all<any>(
    WHERE f.deleted = 0 AND f.superseded = 0 AND (f.review_status IS NULL OR f.review_status = 'confermato') AND f.expiry_date IS NOT NULL AND f.expiry_date <= date('now','+90 days') ORDER BY f.expiry_date LIMIT 200`);
 const today = new Date().toISOString().slice(0, 10);
 const secEval = await all<any>(
-  `SELECT sec.code, sec.label_it,
+  `SELECT sec.code, sec.label_it, sec.label_en,
      SUM(CASE WHEN r.outcome IS NULL AND r.progress = 100 AND s.status <> 'da_invitare' THEN 1 ELSE 0 END) da_valutare,
      SUM(CASE WHEN r.outcome = 'approvato' THEN 1 ELSE 0 END) ok,
      SUM(CASE WHEN r.outcome = 'deroga' THEN 1 ELSE 0 END) deroga,
@@ -34,67 +37,67 @@ const secEval = await all<any>(
    WHERE sec.parent_code IS NULL GROUP BY sec.code ORDER BY sec.sort`);
 const avgProgress = await first<any>(`SELECT AVG(progress) p FROM suppliers WHERE status IN ('invitato','in_compilazione','integrazione')`);
 const max = (arr: any[]) => Math.max(1, ...arr.map((x) => x.n));
-const days = (v: number | null) => (v == null ? '—' : `${Math.round(v)} gg`);
+const days = (v: number | null) => (v == null ? '—' : tr(`${Math.round(v)} gg`, `${Math.round(v)} days`));
 ---
-<Admin title="Statistiche">
-  <h1>Statistiche</h1>
+<Admin title={tr('Statistiche', 'Statistics')}>
+  <h1>{tr('Statistiche', 'Statistics')}</h1>
   <div class="kpis">
-    <div><span class="n">{total}</span><span>Fornitori nel portale</span></div>
-    <div><span class="n">{(byStatus.get('approvato') ?? 0) + (byStatus.get('approvato_deroga') ?? 0)}</span><span>Omologazioni approvate, di cui {byStatus.get('approvato_deroga') ?? 0} con deroga</span></div>
-    <div><span class="n">{(byStatus.get('inviato') ?? 0) + (byStatus.get('in_revisione') ?? 0)}</span><span>Da valutare</span></div>
-    <div><span class="n">{days(times?.fill)}</span><span>Tempo medio di compilazione, dall’invito all’invio</span></div>
-    <div><span class="n">{days(times?.review)}</span><span>Tempo medio di valutazione, dall’invio alla chiusura</span></div>
-    <div><span class="n">{Math.round(avgProgress?.p ?? 0)}%</span><span>Completamento medio dei questionari aperti</span></div>
+    <div><span class="n">{total}</span><span>{tr('Fornitori nel portale', 'Suppliers in the portal')}</span></div>
+    <div><span class="n">{(byStatus.get('approvato') ?? 0) + (byStatus.get('approvato_deroga') ?? 0)}</span><span>{tr(`Omologazioni approvate, di cui ${byStatus.get('approvato_deroga') ?? 0} con deroga`, `Approved qualifications, of which ${byStatus.get('approvato_deroga') ?? 0} with derogation`)}</span></div>
+    <div><span class="n">{(byStatus.get('inviato') ?? 0) + (byStatus.get('in_revisione') ?? 0)}</span><span>{tr('Da valutare', 'To be evaluated')}</span></div>
+    <div><span class="n">{days(times?.fill)}</span><span>{tr('Tempo medio di compilazione, dall’invito all’invio', 'Average filling-in time, from invitation to submission')}</span></div>
+    <div><span class="n">{days(times?.review)}</span><span>{tr('Tempo medio di valutazione, dall’invio alla chiusura', 'Average evaluation time, from submission to closure')}</span></div>
+    <div><span class="n">{Math.round(avgProgress?.p ?? 0)}%</span><span>{tr('Completamento medio dei questionari aperti', 'Average completion of open questionnaires')}</span></div>
   </div>
 
   <div class="grid">
     <section class="panel">
-      <h2>Per stato</h2>
+      <h2>{tr('Per stato', 'By status')}</h2>
       {STATUSES.map((s) => { const n = byStatus.get(s) ?? 0; return (
-        <div class="hb"><span>{statusLabel(s)}</span><div class="track"><span class={`st-${s} ${wCls((n / Math.max(1, total)) * 100)}`}></span></div><b>{n}</b></div>
+        <div class="hb"><span>{statusLabel(s, lang)}</span><div class="track"><span class={`st-${s} ${wCls((n / Math.max(1, total)) * 100)}`}></span></div><b>{n}</b></div>
       ); })}
     </section>
     <section class="panel">
-      <h2>Per tipologia</h2>
+      <h2>{tr('Per tipologia', 'By supplier type')}</h2>
       {byType.length ? byType.map((r) => <div class="hb"><span>{r.label}</span><div class="track"><span class={wCls((r.n / max(byType)) * 100)}></span></div><b>{r.n}</b></div>)
-        : <p class="muted">Nessun dato.</p>}
-      <h2 class="mt">Codifica e lingua</h2>
-      <div class="hb"><span>Codificati</span><div class="track"><span class={wCls(((coded?.c ?? 0) / Math.max(1, coded?.n ?? 0)) * 100)}></span></div><b>{coded?.c ?? 0}</b></div>
-      <div class="hb"><span>Non codificati</span><div class="track"><span class={wCls((((coded?.n ?? 0) - (coded?.c ?? 0)) / Math.max(1, coded?.n ?? 0)) * 100)}></span></div><b>{(coded?.n ?? 0) - (coded?.c ?? 0)}</b></div>
-      {byLang.map((r) => <div class="hb"><span>Lingua {r.label.toUpperCase()}</span><div class="track"><span class={wCls((r.n / Math.max(1, total)) * 100)}></span></div><b>{r.n}</b></div>)}
+        : <p class="muted">{tr('Nessun dato.', 'No data.')}</p>}
+      <h2 class="mt">{tr('Codifica e lingua', 'Coding and language')}</h2>
+      <div class="hb"><span>{tr('Codificati', 'Coded')}</span><div class="track"><span class={wCls(((coded?.c ?? 0) / Math.max(1, coded?.n ?? 0)) * 100)}></span></div><b>{coded?.c ?? 0}</b></div>
+      <div class="hb"><span>{tr('Non codificati', 'Not coded')}</span><div class="track"><span class={wCls((((coded?.n ?? 0) - (coded?.c ?? 0)) / Math.max(1, coded?.n ?? 0)) * 100)}></span></div><b>{(coded?.n ?? 0) - (coded?.c ?? 0)}</b></div>
+      {byLang.map((r) => <div class="hb"><span>{tr('Lingua', 'Language')} {r.label.toUpperCase()}</span><div class="track"><span class={wCls((r.n / Math.max(1, total)) * 100)}></span></div><b>{r.n}</b></div>)}
     </section>
     <section class="panel">
-      <h2>Inviti negli ultimi 12 mesi</h2>
+      <h2>{tr('Inviti negli ultimi 12 mesi', 'Invitations in the last 12 months')}</h2>
       {monthly.length ? (
-        <div class="cols" role="img" aria-label="Inviti per mese">
+        <div class="cols" role="img" aria-label={tr('Inviti per mese', 'Invitations per month')}>
           {monthly.map((m) => <div class="col"><b>{m.n}</b><span class={`vb ${hCls((m.n / max(monthly)) * 100)}`}></span><small>{m.m.slice(5)}/{m.m.slice(2, 4)}</small></div>)}
         </div>
-      ) : <p class="muted">Nessun invito negli ultimi 12 mesi.</p>}
+      ) : <p class="muted">{tr('Nessun invito negli ultimi 12 mesi.', 'No invitations in the last 12 months.')}</p>}
     </section>
     <section class="panel">
-      <h2>Sezioni assegnate</h2>
+      <h2>{tr('Sezioni assegnate', 'Assigned sections')}</h2>
       {bySection.map((r) => <div class="hb"><span>{r.code}</span><div class="track"><span class={wCls((r.n / max(bySection)) * 100)}></span></div><b>{r.n}</b></div>)}
     </section>
   </div>
 
   <section class="panel">
-    <h2>Valutazioni per sezione</h2>
+    <h2>{tr('Valutazioni per sezione', 'Evaluations by section')}</h2>
     <div class="scroll-x"><table class="data">
-      <thead><tr><th>Sezione</th><th>Da valutare (complete al 100%)</th><th>Approvate</th><th>Con deroga</th><th>Non approvate</th></tr></thead>
+      <thead><tr><th>{tr('Sezione', 'Section')}</th><th>{tr('Da valutare (complete al 100%)', 'To be evaluated (100% complete)')}</th><th>{tr('Approvate', 'Approved')}</th><th>{tr('Con deroga', 'With derogation')}</th><th>{tr('Non approvate', 'Not approved')}</th></tr></thead>
       <tbody>{secEval.map((r) => (
-        <tr><td>{r.code} <small class="muted">{r.label_it}</small></td><td><span class="secchip sv-corso">{r.da_valutare ?? 0}</span></td>
+        <tr><td>{r.code} <small class="muted">{lang === 'en' && r.label_en ? r.label_en : r.label_it}</small></td><td><span class="secchip sv-corso">{r.da_valutare ?? 0}</span></td>
         <td><span class="secchip sv-ok">{r.ok ?? 0}</span></td><td><span class="secchip sv-deroga">{r.deroga ?? 0}</span></td><td><span class="secchip sv-no">{r.no ?? 0}</span></td></tr>
       ))}</tbody>
     </table></div>
   </section>
 
   <section class="panel">
-    <h2>Documenti scaduti o in scadenza entro 90 giorni</h2>
-    {expiring.length === 0 ? <p class="muted">Nessun documento in scadenza.</p> : (
+    <h2>{tr('Documenti scaduti o in scadenza entro 90 giorni', 'Documents expired or expiring within 90 days')}</h2>
+    {expiring.length === 0 ? <p class="muted">{tr('Nessun documento in scadenza.', 'No expiring documents.')}</p> : (
       <div class="scroll-x"><table class="data">
-        <thead><tr><th>Scadenza</th><th>Fornitore</th><th>Domanda</th><th>Documento</th></tr></thead>
+        <thead><tr><th>{tr('Scadenza', 'Expiry')}</th><th>{tr('Fornitore', 'Supplier')}</th><th>{tr('Domanda', 'Question')}</th><th>{tr('Documento', 'Document')}</th></tr></thead>
         <tbody>{expiring.map((f) => (
-          <tr><td class={f.expiry_date < today ? 'bad' : ''}>{fmtDate(f.expiry_date)}{f.expiry_date < today ? ' (scaduto)' : ''}</td>
+          <tr><td class={f.expiry_date < today ? 'bad' : ''}>{fmtDate(f.expiry_date)}{f.expiry_date < today ? tr(' (scaduto)', ' (expired)') : ''}</td>
           <td><a href={`/admin/fornitori/${f.sid}`}>{f.sname}</a></td><td>{f.question_code}</td><td><a href={`/api/file/${f.id}`}>{f.name}</a></td></tr>
         ))}</tbody>
       </table></div>

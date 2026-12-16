@@ -2,6 +2,9 @@
 import Admin from '../../layouts/Admin.astro';
 import { adminOrNull, str } from '../../lib/admin';
 import { all, first, run } from '../../lib/db';
+import { bi } from '../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
 let msg = '';
@@ -10,42 +13,42 @@ if (Astro.request.method === 'POST') {
   const id = Number(fd.get('id')) || null;
   if (fd.get('action') === 'delete' && id) {
     const used = await first<{ n: number }>('SELECT COUNT(*) n FROM suppliers WHERE type_id = ?', id);
-    if (used?.n) msg = `La tipologia è assegnata a ${used.n} fornitori: cambia prima la loro tipologia, oppure disattivala per non proporla più.`;
-    else { await run('DELETE FROM supplier_types WHERE id = ?', id); msg = 'Tipologia eliminata.'; }
+    if (used?.n) msg = tr(`La tipologia è assegnata a ${used.n} fornitori: cambia prima la loro tipologia, oppure disattivala per non proporla più.`, `The type is assigned to ${used.n} suppliers: change their type first, or deactivate it so it is no longer offered.`);
+    else { await run('DELETE FROM supplier_types WHERE id = ?', id); msg = tr('Tipologia eliminata.', 'Type deleted.'); }
   } else {
   const label = str(fd, 'label', 120);
   const tags = str(fd, 'tags', 200).toUpperCase().split(/[\s,;]+/).filter(Boolean).join(',');
   const sort = Number(fd.get('sort')) || 0;
   const active = fd.get('active') ? 1 : 0;
-  if (!label) msg = 'Il nome della tipologia è obbligatorio.';
-  else if (id) { await run('UPDATE supplier_types SET label=?, tags=?, sort=?, active=? WHERE id=?', label, tags, sort, active, id); msg = 'Tipologia salvata.'; }
-  else { await run('INSERT INTO supplier_types (label, tags, sort, active) VALUES (?,?,?,1)', label, tags, sort); msg = 'Tipologia aggiunta.'; }
+  if (!label) msg = tr('Il nome della tipologia è obbligatorio.', 'The type name is mandatory.');
+  else if (id) { await run('UPDATE supplier_types SET label=?, tags=?, sort=?, active=? WHERE id=?', label, tags, sort, active, id); msg = tr('Tipologia salvata.', 'Type saved.'); }
+  else { await run('INSERT INTO supplier_types (label, tags, sort, active) VALUES (?,?,?,1)', label, tags, sort); msg = tr('Tipologia aggiunta.', 'Type added.'); }
   }
 }
 const types = await all<any>(`SELECT t.*, (SELECT COUNT(*) FROM suppliers s WHERE s.type_id = t.id) n FROM supplier_types t ORDER BY sort, label`);
 const tags = [...new Set((await all<any>(`SELECT tags FROM questions WHERE tags <> ''`)).flatMap((r) => r.tags.split(',')))];
 ---
-<Admin title="Tipologie fornitore">
-  <h1>Tipologie fornitore</h1>
-  <p>Le etichette collegano la tipologia alle domande riservate: una domanda con etichetta compare solo ai fornitori la cui tipologia ha la stessa etichetta. Etichette usate oggi nel questionario: <strong>{tags.join(', ') || 'nessuna'}</strong>.</p>
+<Admin title={tr('Tipologie fornitore', 'Supplier types')}>
+  <h1>{tr('Tipologie fornitore', 'Supplier types')}</h1>
+  <p>{tr('Le etichette collegano la tipologia alle domande riservate: una domanda con etichetta compare solo ai fornitori la cui tipologia ha la stessa etichetta. Etichette usate oggi nel questionario:', 'Labels link a supplier type to the reserved questions: a question with a label appears only to suppliers whose type has the same label. Labels currently used in the questionnaire:')} <strong>{tags.join(', ') || tr('nessuna', 'none')}</strong>.</p>
   {msg && <p class="notice" role="status">{msg}</p>}
   {tags.filter((tg) => !types.some((ty) => ty.active && ty.tags.split(',').includes(tg))).map((tg) => (
-    <p class="notice warn">Nessuna tipologia attiva ha l’etichetta <strong>{tg}</strong>: le domande con questa etichetta non compaiono a nessun fornitore.</p>
+    <p class="notice warn">{tr('Nessuna tipologia attiva ha l’etichetta', 'No active type has the label')} <strong>{tg}</strong>{tr(': le domande con questa etichetta non compaiono a nessun fornitore.', ': questions with this label do not appear to any supplier.')}</p>
   ))}
   <div class="scroll-x">
     <table class="data">
-      <thead><tr><th>Tipologia</th><th>Etichette</th><th>Ordine</th><th>Attiva</th><th>Fornitori</th><th></th></tr></thead>
+      <thead><tr><th>{tr('Tipologia', 'Type')}</th><th>{tr('Etichette', 'Labels')}</th><th>{tr('Ordine', 'Order')}</th><th>{tr('Attiva', 'Active')}</th><th>{tr('Fornitori', 'Suppliers')}</th><th></th></tr></thead>
       <tbody>
         {types.map((t) => (
           <tr>
             <td><input form={`t${t.id}`} name="label" type="text" value={t.label} /></td>
             <td><input form={`t${t.id}`} name="tags" type="text" value={t.tags} /></td>
             <td><input form={`t${t.id}`} name="sort" type="number" value={t.sort} class="bw-90" /></td>
-            <td><input form={`t${t.id}`} name="active" type="checkbox" value="1" checked={!!t.active} aria-label="Attiva" /></td>
+            <td><input form={`t${t.id}`} name="active" type="checkbox" value="1" checked={!!t.active} aria-label={tr('Attiva', 'Active')} /></td>
             <td>{t.n}</td>
             <td class="acts">
-              <form method="post" id={`t${t.id}`}><input type="hidden" name="id" value={t.id} /><button class="btn ghost small">Salva</button></form>
-              <form method="post" data-confirm={`Eliminare la tipologia ${t.label}?`}><input type="hidden" name="id" value={t.id} /><input type="hidden" name="action" value="delete" /><button class="btn danger small" disabled={t.n > 0} title={t.n > 0 ? 'Assegnata a fornitori: si può solo disattivare' : undefined}>Elimina</button></form>
+              <form method="post" id={`t${t.id}`}><input type="hidden" name="id" value={t.id} /><button class="btn ghost small">{tr('Salva', 'Save')}</button></form>
+              <form method="post" data-confirm={tr(`Eliminare la tipologia ${t.label}?`, `Delete the type ${t.label}?`)}><input type="hidden" name="id" value={t.id} /><input type="hidden" name="action" value="delete" /><button class="btn danger small" disabled={t.n > 0} title={t.n > 0 ? tr('Assegnata a fornitori: si può solo disattivare', 'Assigned to suppliers: it can only be deactivated') : undefined}>{tr('Elimina', 'Delete')}</button></form>
             </td>
           </tr>
         ))}
@@ -53,13 +56,13 @@ const tags = [...new Set((await all<any>(`SELECT tags FROM questions WHERE tags 
     </table>
   </div>
   <form method="post" class="panel add">
-    <h2>Aggiungi tipologia</h2>
+    <h2>{tr('Aggiungi tipologia', 'Add type')}</h2>
     <div class="grid2">
-      <div class="field"><label for="label">Nome</label><input id="label" name="label" type="text" required /></div>
-      <div class="field"><label for="tags">Etichette</label><input id="tags" name="tags" type="text" placeholder="MATPRIME" /></div>
-      <div class="field"><label for="sort">Ordine</label><input id="sort" name="sort" type="number" value={(types.length + 1) * 10} /></div>
+      <div class="field"><label for="label">{tr('Nome', 'Name')}</label><input id="label" name="label" type="text" required /></div>
+      <div class="field"><label for="tags">{tr('Etichette', 'Labels')}</label><input id="tags" name="tags" type="text" placeholder="MATPRIME" /></div>
+      <div class="field"><label for="sort">{tr('Ordine', 'Order')}</label><input id="sort" name="sort" type="number" value={(types.length + 1) * 10} /></div>
     </div>
-    <button class="btn" type="submit">Aggiungi</button>
+    <button class="btn" type="submit">{tr('Aggiungi', 'Add')}</button>
   </form>
 </Admin>
 <script>

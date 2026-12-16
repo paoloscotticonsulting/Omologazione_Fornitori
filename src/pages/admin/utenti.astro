@@ -3,11 +3,14 @@ import Admin from '../../layouts/Admin.astro';
 import { adminOrNull, str, fmtDateTime } from '../../lib/admin';
 import { adminCount, isEmail, normalizeEmail } from '../../lib/auth';
 import { all, first, run } from '../../lib/db';
+import { bi } from '../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 const me = adminOrNull(Astro);
 if (!me) return Astro.redirect('/admin?err=perm');
 let msg = '', bad = false;
-const tops = await all<any>('SELECT code, label_it FROM sections WHERE parent_code IS NULL AND active = 1 ORDER BY sort');
+const tops = await all<any>('SELECT code, label_it, label_en FROM sections WHERE parent_code IS NULL AND active = 1 ORDER BY sort');
 const topCodes = new Set(tops.map((s) => s.code));
 async function saveSections(userId: number, fd: FormData) {
   await run('DELETE FROM user_sections WHERE user_id = ?', userId);
@@ -18,23 +21,23 @@ if (Astro.request.method === 'POST') {
   const action = String(fd.get('action'));
   if (action === 'add') {
     const email = normalizeEmail(fd.get('email'));
-    if (!isEmail(email)) { msg = 'Inserisci un indirizzo e-mail valido.'; bad = true; }
-    else if (await first('SELECT 1 FROM users WHERE email = ?', email)) { msg = 'L’utente è già presente.'; bad = true; }
+    if (!isEmail(email)) { msg = tr('Inserisci un indirizzo e-mail valido.', 'Enter a valid e-mail address.'); bad = true; }
+    else if (await first('SELECT 1 FROM users WHERE email = ?', email)) { msg = tr('L’utente è già presente.', 'The user already exists.'); bad = true; }
     else {
       const r = await run('INSERT INTO users (email, name, is_admin) VALUES (?,?,?)', email, str(fd, 'name', 120) || null, fd.get('is_admin') ? 1 : 0);
       await saveSections(Number(r.meta.last_row_id), fd);
-      msg = 'Utente aggiunto.';
+      msg = tr('Utente aggiunto.', 'User added.');
     }
   } else {
     const id = Number(fd.get('id'));
     const u = await first<any>('SELECT * FROM users WHERE id = ?', id);
     const isAdmin = fd.get('is_admin') ? 1 : 0, active = fd.get('active') ? 1 : 0;
-    if (u && u.is_admin && u.active && (!isAdmin || !active) && (await adminCount()) <= 1) { msg = 'Deve restare almeno un amministratore attivo.'; bad = true; }
+    if (u && u.is_admin && u.active && (!isAdmin || !active) && (await adminCount()) <= 1) { msg = tr('Deve restare almeno un amministratore attivo.', 'There must always be at least one active administrator.'); bad = true; }
     else if (u) {
       await run('UPDATE users SET name = ?, is_admin = ?, active = ? WHERE id = ?', str(fd, 'name', 120) || null, isAdmin, active, id);
       await saveSections(id, fd);
       if (!active) await run(`DELETE FROM sessions WHERE kind = 'user' AND subject_id = ?`, id);
-      msg = 'Utente salvato.';
+      msg = tr('Utente salvato.', 'User saved.');
     }
   }
 }
@@ -44,30 +47,32 @@ for (const r of await all<any>('SELECT user_id, section_code FROM user_sections'
   if (!resp.has(r.user_id)) resp.set(r.user_id, new Set());
   resp.get(r.user_id)!.add(r.section_code);
 }
+const secName = (s: any) => (lang === 'en' && s.label_en ? s.label_en : s.label_it);
 const uncovered = tops.filter((s) => !users.some((u) => u.active && resp.get(u.id)?.has(s.code)));
 ---
-<Admin title="Utenti e ruoli">
-  <h1>Utenti e ruoli</h1>
-  <p>Solo le persone in questo elenco possono entrare con l’account Microsoft. Gli amministratori gestiscono fornitori, questionario e utenti; gli altri utenti consultano cruscotto, risposte, statistiche ed export, prendono in carico i questionari e possono richiedere integrazioni.</p>
-  <p>I <strong>responsabili di sezione</strong> ricevono la mail quando un fornitore completa la loro sezione e la valutano: Approvato, Approvato con deroga o Non approvato. Gli amministratori possono valutare qualsiasi sezione. Se una sezione non ha responsabili, la mail arriva agli amministratori.</p>
-  {uncovered.length > 0 && <p class="notice warn">Sezioni senza responsabile: {uncovered.map((s) => `${s.code} (${s.label_it})`).join(', ')}.</p>}
+<Admin title={tr('Utenti e ruoli', 'Users and roles')}>
+  <h1>{tr('Utenti e ruoli', 'Users and roles')}</h1>
+  <p>{tr('Solo le persone in questo elenco possono entrare con l’account Microsoft. Gli amministratori gestiscono fornitori, questionario e utenti; gli altri utenti consultano cruscotto, risposte, statistiche ed export, prendono in carico i questionari e possono richiedere integrazioni.', 'Only the people on this list can sign in with their Microsoft account. Administrators manage suppliers, questionnaire and users; other users view the dashboard, answers, statistics and exports, take charge of questionnaires and can request additional information.')}</p>
+  <p>{tr('I responsabili di sezione ricevono la mail quando un fornitore completa la loro sezione e la valutano: Approvato, Approvato con deroga o Non approvato. Gli amministratori possono valutare qualsiasi sezione. Se una sezione non ha responsabili, la mail arriva agli amministratori.', 'Section owners receive an e-mail when a supplier completes their section, and evaluate it: Approved, Approved with derogation or Not approved. Administrators can evaluate any section. If a section has no owner, the e-mail goes to the administrators.')}</p>
+  {uncovered.length > 0 && <p class="notice warn">{tr('Sezioni senza responsabile:', 'Sections without an owner:')} {uncovered.map((s) => `${s.code} (${secName(s)})`).join(', ')}.</p>}
   {msg && <p class:list={['notice', { bad }]} role="status">{msg}</p>}
   <div class="scroll-x">
     <table class="data">
       <thead>
-        <tr><th rowspan="2">E-mail</th><th rowspan="2">Nome</th><th rowspan="2">Admin</th><th rowspan="2">Attivo</th><th colspan={tops.length} class="grp">Responsabile di sezione</th><th rowspan="2">Ultimo accesso</th><th rowspan="2"></th></tr>
-        <tr>{tops.map((s) => <th class="sc" title={s.label_it}>{s.code}</th>)}</tr>
+        <tr><th rowspan="2">E-mail</th><th rowspan="2">{tr('Nome', 'Name')}</th><th rowspan="2">Admin</th><th rowspan="2">{tr('Attivo', 'Active')}</th><th colspan={tops.length} class="grp">{tr('Responsabile di sezione', 'Section owner')}</th><th rowspan="2">{tr('Lingua', 'Language')}</th><th rowspan="2">{tr('Ultimo accesso', 'Last sign-in')}</th><th rowspan="2"></th></tr>
+        <tr>{tops.map((s) => <th class="sc" title={secName(s)}>{s.code}</th>)}</tr>
       </thead>
       <tbody>
         {users.map((u) => (
           <tr>
-            <td>{u.email}{u.email === me.email && <small class="muted"> (tu)</small>}</td>
+            <td>{u.email}{u.email === me.email && <small class="muted"> {tr('(tu)', '(you)')}</small>}</td>
             <td><input form={`u${u.id}`} name="name" type="text" value={u.name ?? ''} /></td>
-            <td><input form={`u${u.id}`} name="is_admin" type="checkbox" value="1" checked={!!u.is_admin} aria-label="Amministratore" /></td>
-            <td><input form={`u${u.id}`} name="active" type="checkbox" value="1" checked={!!u.active} aria-label="Attivo" /></td>
-            {tops.map((s) => <td class="sc"><input form={`u${u.id}`} name="sec" type="checkbox" value={s.code} checked={!!resp.get(u.id)?.has(s.code)} aria-label={`Responsabile ${s.label_it}`} /></td>)}
+            <td><input form={`u${u.id}`} name="is_admin" type="checkbox" value="1" checked={!!u.is_admin} aria-label={tr('Amministratore', 'Administrator')} /></td>
+            <td><input form={`u${u.id}`} name="active" type="checkbox" value="1" checked={!!u.active} aria-label={tr('Attivo', 'Active')} /></td>
+            {tops.map((s) => <td class="sc"><input form={`u${u.id}`} name="sec" type="checkbox" value={s.code} checked={!!resp.get(u.id)?.has(s.code)} aria-label={`${tr('Responsabile', 'Owner')} ${secName(s)}`} /></td>)}
+            <td>{String(u.lang ?? 'it').toUpperCase()}</td>
             <td>{fmtDateTime(u.last_login) || '—'}</td>
-            <td><form method="post" id={`u${u.id}`}><input type="hidden" name="action" value="save" /><input type="hidden" name="id" value={u.id} /><button class="btn ghost small">Salva</button></form></td>
+            <td><form method="post" id={`u${u.id}`}><input type="hidden" name="action" value="save" /><input type="hidden" name="id" value={u.id} /><button class="btn ghost small">{tr('Salva', 'Save')}</button></form></td>
           </tr>
         ))}
       </tbody>
@@ -75,17 +80,17 @@ const uncovered = tops.filter((s) => !users.some((u) => u.active && resp.get(u.i
   </div>
   <form method="post" class="panel add">
     <input type="hidden" name="action" value="add" />
-    <h2>Aggiungi utente</h2>
+    <h2>{tr('Aggiungi utente', 'Add user')}</h2>
     <div class="grid2">
-      <div class="field"><label for="email">E-mail aziendale</label><input id="email" name="email" type="email" required /></div>
-      <div class="field"><label for="name">Nome e cognome</label><input id="name" name="name" type="text" /></div>
+      <div class="field"><label for="email">{tr('E-mail aziendale', 'Company e-mail')}</label><input id="email" name="email" type="email" required /></div>
+      <div class="field"><label for="name">{tr('Nome e cognome', 'Full name')}</label><input id="name" name="name" type="text" /></div>
     </div>
-    <div class="checks field"><label><input type="checkbox" name="is_admin" value="1" /> Amministratore</label></div>
+    <div class="checks field"><label><input type="checkbox" name="is_admin" value="1" /> {tr('Amministratore', 'Administrator')}</label></div>
     <div class="field">
-      <span class="lab">Responsabile delle sezioni</span>
-      <div class="checks">{tops.map((s) => <label><input type="checkbox" name="sec" value={s.code} /> {s.code} <small class="muted">{s.label_it}</small></label>)}</div>
+      <span class="lab">{tr('Responsabile delle sezioni', 'Owner of the sections')}</span>
+      <div class="checks">{tops.map((s) => <label><input type="checkbox" name="sec" value={s.code} /> {s.code} <small class="muted">{secName(s)}</small></label>)}</div>
     </div>
-    <button class="btn" type="submit">Aggiungi utente</button>
+    <button class="btn" type="submit">{tr('Aggiungi utente', 'Add user')}</button>
   </form>
 </Admin>
 <style>

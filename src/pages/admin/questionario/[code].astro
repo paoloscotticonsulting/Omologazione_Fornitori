@@ -3,10 +3,13 @@ import Admin from '../../../layouts/Admin.astro';
 import CondEditor from '../../../components/CondEditor.astro';
 import { adminOrNull, str } from '../../../lib/admin';
 import { all, first, run } from '../../../lib/db';
-import { QUESTION_TYPES, parseOptions } from '../../../lib/questionnaire';
+import { QUESTION_TYPES, parseOptions, qTypeLabel } from '../../../lib/questionnaire';
 import { parseConds } from '../../../lib/conditions';
 import { readConds } from '../../../lib/condForm';
 import { buildOptions, optionsToText, questionsOfTop, renumber, topMap } from '../../../lib/qadmin';
+import { bi } from '../../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
 const isNew = Astro.params.code === 'nuova';
@@ -35,15 +38,15 @@ if (Astro.request.method === 'POST') {
     tags: str(fd, 'tags', 200).toUpperCase().split(/[\s,;]+/).filter(Boolean).join(','),
     conditions: conds, requires_expiry: type === 'file' && fd.get('requires_expiry') ? 1 : 0,
   };
-  if (!(type in QUESTION_TYPES)) errors.push('Tipo di domanda non valido.');
-  if (!sections.some((s) => s.code === sectionCode)) errors.push('Sezione non valida.');
-  if (!v.text_it) errors.push('Il testo italiano della domanda è obbligatorio.');
-  if (isNew && !/^[A-Z]+-[A-Z0-9]{1,8}$/.test(code)) errors.push('Il codice deve avere la forma SEZIONE-NUMERO, ad esempio FIN-120.');
-  if (isNew && (await first('SELECT 1 FROM questions WHERE code = ?', code))) errors.push(`Il codice ${code} esiste già.`);
-  if (type === 'select' && !v.options?.options?.length) errors.push('Inserisci almeno un valore dell’elenco.');
-  if ((type === 'contacts' && !v.options?.roles?.length) || (type === 'fields' && !v.options?.fields?.length)) errors.push('Inserisci almeno una riga nelle opzioni.');
-  if (v.options?.pattern) { try { new RegExp(v.options.pattern); } catch { errors.push('L’espressione di validazione non è valida.'); } }
-  for (const c of conds) if (!(await first('SELECT 1 FROM questions WHERE code = ?', c.q))) errors.push(`La condizione fa riferimento a una domanda inesistente (${c.q}).`);
+  if (!(type in QUESTION_TYPES)) errors.push(tr('Tipo di domanda non valido.', 'Invalid question type.'));
+  if (!sections.some((s) => s.code === sectionCode)) errors.push(tr('Sezione non valida.', 'Invalid section.'));
+  if (!v.text_it) errors.push(tr('Il testo italiano della domanda è obbligatorio.', 'The Italian question text is mandatory.'));
+  if (isNew && !/^[A-Z]+-[A-Z0-9]{1,8}$/.test(code)) errors.push(tr('Il codice deve avere la forma SEZIONE-NUMERO, ad esempio FIN-120.', 'The code must have the form SECTION-NUMBER, for example FIN-120.'));
+  if (isNew && (await first('SELECT 1 FROM questions WHERE code = ?', code))) errors.push(tr(`Il codice ${code} esiste già.`, `The code ${code} already exists.`));
+  if (type === 'select' && !v.options?.options?.length) errors.push(tr('Inserisci almeno un valore dell’elenco.', 'Enter at least one list value.'));
+  if ((type === 'contacts' && !v.options?.roles?.length) || (type === 'fields' && !v.options?.fields?.length)) errors.push(tr('Inserisci almeno una riga nelle opzioni.', 'Enter at least one line in the options.'));
+  if (v.options?.pattern) { try { new RegExp(v.options.pattern); } catch { errors.push(tr('L’espressione di validazione non è valida.', 'The validation expression is not valid.')); } }
+  for (const c of conds) if (!(await first('SELECT 1 FROM questions WHERE code = ?', c.q))) errors.push(tr(`La condizione fa riferimento a una domanda inesistente (${c.q}).`, `The condition refers to a question that does not exist (${c.q}).`));
 
   if (!errors.length) {
     const top = tm.get(sectionCode)!;
@@ -69,8 +72,8 @@ if (Astro.request.method === 'POST') {
 }
 
 const opts = parseOptions(q.options);
-const allQs = (await all<any>('SELECT code, text_it, section_code FROM questions ORDER BY section_code, sort'))
-  .map((x) => ({ code: x.code, label: x.text_it.length > 70 ? x.text_it.slice(0, 67) + '…' : x.text_it, top: tm.get(x.section_code) }));
+const allQs = (await all<any>('SELECT code, text_it, text_en, section_code FROM questions ORDER BY section_code, sort'))
+  .map((x) => { const tx = (lang === 'en' && x.text_en) || x.text_it; return { code: x.code, label: tx.length > 70 ? tx.slice(0, 67) + '…' : tx, top: tm.get(x.section_code) }; });
 const sameTop = isNew ? (await questionsOfTop(tm.get(q.section_code) ?? 'FIN')) : [];
 const nextCode = isNew && !q.code ? (() => {
   const top = tm.get(q.section_code) ?? 'FIN';
@@ -78,103 +81,103 @@ const nextCode = isNew && !q.code ? (() => {
   return `${top}-${String(Math.max(0, ...nums) + 1).padStart(3, '0')}`;
 })() : q.code;
 ---
-<Admin title={isNew ? 'Nuova domanda' : `Domanda ${q.code}`}>
-  <p><a href={`/admin/questionario?sezione=${tm.get(q.section_code)}`}>Questionario</a></p>
-  <h1>{isNew ? 'Nuova domanda' : `Domanda ${q.code}`}</h1>
+<Admin title={isNew ? tr('Nuova domanda', 'New question') : `${tr('Domanda', 'Question')} ${q.code}`}>
+  <p><a href={`/admin/questionario?sezione=${tm.get(q.section_code)}`}>{tr('Questionario', 'Questionnaire')}</a></p>
+  <h1>{isNew ? tr('Nuova domanda', 'New question') : `${tr('Domanda', 'Question')} ${q.code}`}</h1>
   {errors.length > 0 && <div class="notice bad" role="alert"><ul>{errors.map((e) => <li>{e}</li>)}</ul></div>}
   <form method="post" class="qedit">
     <section class="panel">
       <div class="grid2">
         <div class="field">
-          <label for="code">Codice</label>
+          <label for="code">{tr('Codice', 'Code')}</label>
           <input id="code" name="code" type="text" value={nextCode} readonly={!isNew} maxlength="20" />
-          {isNew && <p class="hint">Il codice identifica la domanda nelle condizioni e nelle risposte: non si può cambiare dopo il salvataggio.</p>}
+          {isNew && <p class="hint">{tr('Il codice identifica la domanda nelle condizioni e nelle risposte: non si può cambiare dopo il salvataggio.', 'The code identifies the question in conditions and answers: it cannot be changed after saving.')}</p>}
         </div>
         <div class="field">
-          <label for="section_code">Sezione</label>
+          <label for="section_code">{tr('Sezione', 'Section')}</label>
           <select id="section_code" name="section_code">
-            {sections.map((s) => <option value={s.code} selected={s.code === q.section_code}>{s.parent_code ? `${s.parent_code} › ` : ''}{s.code} {s.label_it}</option>)}
+            {sections.map((s) => <option value={s.code} selected={s.code === q.section_code}>{s.parent_code ? `${s.parent_code} › ` : ''}{s.code} {(lang === 'en' && s.label_en) || s.label_it}</option>)}
           </select>
         </div>
         <div class="field">
-          <label for="type">Tipo di risposta</label>
-          <select id="type" name="type">{Object.entries(QUESTION_TYPES).map(([k, l]) => <option value={k} selected={k === q.type}>{l}</option>)}</select>
+          <label for="type">{tr('Tipo di risposta', 'Answer type')}</label>
+          <select id="type" name="type">{Object.keys(QUESTION_TYPES).map((k) => <option value={k} selected={k === q.type}>{qTypeLabel(k, lang)}</option>)}</select>
         </div>
         {isNew && (
           <div class="field">
-            <label for="after">Posizione</label>
+            <label for="after">{tr('Posizione', 'Position')}</label>
             <select id="after" name="after">
-              <option value="">In fondo alla sezione</option>
-              {sameTop.map((x) => <option value={x.code} selected={x.code === after}>Dopo {x.code} {x.text_it.slice(0, 60)}</option>)}
+              <option value="">{tr('In fondo alla sezione', 'At the end of the section')}</option>
+              {sameTop.map((x) => <option value={x.code} selected={x.code === after}>{tr('Dopo', 'After')} {x.code} {((lang === 'en' && x.text_en) || x.text_it).slice(0, 60)}</option>)}
             </select>
           </div>
         )}
       </div>
       <div class="field">
-        <label for="group_label">Intestazione di gruppo <small>(facoltativa, es. «Domande riferite alla sola fornitura di servizi in appalto»)</small></label>
+        <label for="group_label">{tr('Intestazione di gruppo', 'Group heading')} <small>{tr('(facoltativa, es. «Domande riferite alla sola fornitura di servizi in appalto»)', '(optional, Italian text, e.g. «Domande riferite alla sola fornitura di servizi in appalto»)')}</small></label>
         <input id="group_label" name="group_label" type="text" value={q.group_label ?? ''} />
-        <label for="group_label_en">Intestazione di gruppo in inglese</label>
+        <label for="group_label_en">{tr('Intestazione di gruppo in inglese', 'Group heading in English')}</label>
         <input id="group_label_en" name="group_label_en" type="text" value={q.group_label_en ?? ''} />
       </div>
     </section>
 
     <section class="panel">
-      <h2>Testi</h2>
-      <div class="field"><label for="text_it">Domanda in italiano</label><textarea id="text_it" name="text_it" required>{q.text_it ?? ''}</textarea></div>
-      <div class="field"><label for="help_it">Testo informativo in italiano <small>(mostrato con l’icona ?)</small></label><textarea id="help_it" name="help_it">{q.help_it ?? ''}</textarea></div>
+      <h2>{tr('Testi', 'Texts')}</h2>
+      <div class="field"><label for="text_it">{tr('Domanda in italiano', 'Question in Italian')}</label><textarea id="text_it" name="text_it" required>{q.text_it ?? ''}</textarea></div>
+      <div class="field"><label for="help_it">{tr('Testo informativo in italiano', 'Help text in Italian')} <small>{tr('(mostrato con l’icona ?)', '(shown with the ? icon)')}</small></label><textarea id="help_it" name="help_it">{q.help_it ?? ''}</textarea></div>
       <details>
-        <summary>Testi in inglese</summary>
-        <p class="hint">Da compilare nella seconda fase. Finché sono vuoti, i fornitori in inglese vedono il testo italiano.</p>
-        <div class="field"><label for="text_en">Domanda in inglese</label><textarea id="text_en" name="text_en">{q.text_en ?? ''}</textarea></div>
-        <div class="field"><label for="help_en">Testo informativo in inglese</label><textarea id="help_en" name="help_en">{q.help_en ?? ''}</textarea></div>
+        <summary>{tr('Testi in inglese', 'English texts')}</summary>
+        <p class="hint">{tr('Finché sono vuoti, i fornitori in inglese vedono il testo italiano.', 'While empty, English-language suppliers see the Italian text.')}</p>
+        <div class="field"><label for="text_en">{tr('Domanda in inglese', 'Question in English')}</label><textarea id="text_en" name="text_en">{q.text_en ?? ''}</textarea></div>
+        <div class="field"><label for="help_en">{tr('Testo informativo in inglese', 'Help text in English')}</label><textarea id="help_en" name="help_en">{q.help_en ?? ''}</textarea></div>
       </details>
     </section>
 
     <section class="panel">
-      <h2>Regole</h2>
+      <h2>{tr('Regole', 'Rules')}</h2>
       <div class="checks">
-        <label><input type="checkbox" name="required" value="1" checked={!!q.required} /> Obbligatoria</label>
-        <label><input type="checkbox" name="show_it" value="1" checked={!!q.show_it} /> Mostra ai fornitori IT</label>
-        <label><input type="checkbox" name="show_en" value="1" checked={!!q.show_en} /> Mostra ai fornitori EN</label>
-        <label data-only="file"><input type="checkbox" name="requires_expiry" value="1" checked={!!q.requires_expiry} /> Chiedi la data di scadenza dell’allegato</label>
+        <label><input type="checkbox" name="required" value="1" checked={!!q.required} /> {tr('Obbligatoria', 'Mandatory')}</label>
+        <label><input type="checkbox" name="show_it" value="1" checked={!!q.show_it} /> {tr('Mostra ai fornitori IT', 'Show to IT suppliers')}</label>
+        <label><input type="checkbox" name="show_en" value="1" checked={!!q.show_en} /> {tr('Mostra ai fornitori EN', 'Show to EN suppliers')}</label>
+        <label data-only="file"><input type="checkbox" name="requires_expiry" value="1" checked={!!q.requires_expiry} /> {tr('Chiedi la data di scadenza dell’allegato', 'Ask for the attachment expiry date')}</label>
       </div>
       <div class="grid2 mt">
         <div class="field">
-          <label for="tags">Solo per le tipologie con etichetta <small>(es. MATPRIME, SERVIZI; vuoto = tutti)</small></label>
+          <label for="tags">{tr('Solo per le tipologie con etichetta', 'Only for types with label')} <small>{tr('(es. MATPRIME, SERVIZI; vuoto = tutti)', '(e.g. MATPRIME, SERVIZI; empty = all)')}</small></label>
           <input id="tags" name="tags" type="text" value={q.tags ?? ''} />
         </div>
         <div class="field" data-only="text textarea number email select">
-          <label for="default_value">Valore precompilato</label>
+          <label for="default_value">{tr('Valore precompilato', 'Pre-filled value')}</label>
           <input id="default_value" name="default_value" type="text" value={q.default_value ?? ''} />
         </div>
       </div>
       <div class="field" data-only="select contacts fields">
-        <label for="options">Opzioni <small data-hint="select">un valore per riga</small><small data-hint="contacts">una funzione per riga, con l’inglese dopo una barra (Vendite | Sales); aggiungi * per renderla obbligatoria</small><small data-hint="fields">un campo per riga, con l’inglese dopo una barra (Totale | Total)</small></label>
+        <label for="options">{tr('Opzioni', 'Options')} <small data-hint="select">{tr('un valore per riga', 'one value per line')}</small><small data-hint="contacts">{tr('una funzione per riga, con l’inglese dopo una barra (Vendite | Sales); aggiungi * per renderla obbligatoria', 'one role per line, with the English after a bar (Vendite | Sales); add * to make it mandatory')}</small><small data-hint="fields">{tr('un campo per riga, con l’inglese dopo una barra (Totale | Total)', 'one field per line, with the English after a bar (Totale | Total)')}</small></label>
         <textarea id="options" name="options">{optionsToText(q.type, opts)}</textarea>
-        <label data-only="fields" class="inline"><input type="checkbox" name="numeric" value="1" checked={!!opts.numeric} /> Solo numeri</label>
+        <label data-only="fields" class="inline"><input type="checkbox" name="numeric" value="1" checked={!!opts.numeric} /> {tr('Solo numeri', 'Numbers only')}</label>
       </div>
       <div class="grid2" data-only="text">
-        <div class="field"><label for="pattern">Validazione (espressione regolare)</label><input id="pattern" name="pattern" type="text" value={opts.pattern ?? ''} placeholder="^\d{9}$" /></div>
-        <div class="field"><label for="patternMsg">Messaggio se non valida</label><input id="patternMsg" name="patternMsg" type="text" value={opts.patternMsg ?? ''} /></div>
-        <div class="field"><label for="patternMsg_en">Messaggio se non valida (EN)</label><input id="patternMsg_en" name="patternMsg_en" type="text" value={opts.patternMsg_en ?? ''} /></div>
+        <div class="field"><label for="pattern">{tr('Validazione (espressione regolare)', 'Validation (regular expression)')}</label><input id="pattern" name="pattern" type="text" value={opts.pattern ?? ''} placeholder="^\d{9}$" /></div>
+        <div class="field"><label for="patternMsg">{tr('Messaggio se non valida', 'Message if invalid')} (IT)</label><input id="patternMsg" name="patternMsg" type="text" value={opts.patternMsg ?? ''} /></div>
+        <div class="field"><label for="patternMsg_en">{tr('Messaggio se non valida', 'Message if invalid')} (EN)</label><input id="patternMsg_en" name="patternMsg_en" type="text" value={opts.patternMsg_en ?? ''} /></div>
       </div>
       <div class="grid2" data-only="acknowledge">
-        <div class="field"><label for="doc_it">Documento da scaricare (IT)</label><input id="doc_it" name="doc_it" type="text" value={opts.doc_it ?? ''} placeholder="/docs/documento.pdf" /></div>
-        <div class="field"><label for="doc_en">Documento da scaricare (EN)</label><input id="doc_en" name="doc_en" type="text" value={opts.doc_en ?? ''} /></div>
-        <div class="field"><label for="label_it">Testo della conferma (IT)</label><input id="label_it" name="label_it" type="text" value={opts.label_it ?? ''} /></div>
-        <div class="field"><label for="label_en">Testo della conferma (EN)</label><input id="label_en" name="label_en" type="text" value={opts.label_en ?? ''} /></div>
+        <div class="field"><label for="doc_it">{tr('Documento da scaricare', 'Document to download')} (IT)</label><input id="doc_it" name="doc_it" type="text" value={opts.doc_it ?? ''} placeholder="/docs/documento.pdf" /></div>
+        <div class="field"><label for="doc_en">{tr('Documento da scaricare', 'Document to download')} (EN)</label><input id="doc_en" name="doc_en" type="text" value={opts.doc_en ?? ''} /></div>
+        <div class="field"><label for="label_it">{tr('Testo della conferma', 'Confirmation text')} (IT)</label><input id="label_it" name="label_it" type="text" value={opts.label_it ?? ''} /></div>
+        <div class="field"><label for="label_en">{tr('Testo della conferma', 'Confirmation text')} (EN)</label><input id="label_en" name="label_en" type="text" value={opts.label_en ?? ''} /></div>
       </div>
     </section>
 
     <section class="panel">
-      <h2>Visibile se</h2>
-      <p class="hint">Usa le condizioni per aprire la domanda solo in base a una risposta precedente, ad esempio «se SÌ carica il certificato». Per nascondere un intero gruppo di domande usa le condizioni della sottosezione in <a href="/admin/sezioni">Sezioni</a>.</p>
+      <h2>{tr('Visibile se', 'Visible if')}</h2>
+      <p class="hint">{tr('Usa le condizioni per aprire la domanda solo in base a una risposta precedente, ad esempio «se SÌ carica il certificato». Per nascondere un intero gruppo di domande usa le condizioni della sottosezione in', 'Use the conditions to show the question only depending on a previous answer, for example «if YES upload the certificate». To hide a whole group of questions, use the subsection conditions in')} <a href="/admin/sezioni">{tr('Sezioni', 'Sections')}</a>.</p>
       <CondEditor conds={parseConds(q.conditions)} questions={allQs.filter((x) => x.code !== q.code)} />
     </section>
 
     <div class="row">
-      <button class="btn" type="submit">Salva domanda</button>
-      <a class="btn ghost" href={`/admin/questionario?sezione=${tm.get(q.section_code)}`}>Annulla</a>
+      <button class="btn" type="submit">{tr('Salva domanda', 'Save question')}</button>
+      <a class="btn ghost" href={`/admin/questionario?sezione=${tm.get(q.section_code)}`}>{tr('Annulla', 'Cancel')}</a>
     </div>
   </form>
 </Admin>

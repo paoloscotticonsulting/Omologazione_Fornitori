@@ -6,7 +6,7 @@ import { randomDigits, randomToken, sha256, safeEqual } from './crypto';
 export const SESSION_COOKIE = 'omf_session';
 
 export type AuthContext =
-  | { kind: 'user'; userId: number; email: string; name: string | null; isAdmin: boolean }
+  | { kind: 'user'; userId: number; email: string; name: string | null; isAdmin: boolean; lang: 'it' | 'en' }
   | { kind: 'supplier'; contactId: number; supplierId: number; email: string };
 
 export async function createSession(kind: 'user' | 'supplier', subjectId: number, email: string) {
@@ -33,9 +33,9 @@ export async function loadSession(token: string | undefined): Promise<AuthContex
   const s = await first<any>('SELECT * FROM sessions WHERE token_hash = ?', await sha256(token));
   if (!s || s.expires_at < Date.now()) return;
   if (s.kind === 'user') {
-    const u = await first<any>('SELECT id, email, name, is_admin FROM users WHERE id = ? AND active = 1', s.subject_id);
+    const u = await first<any>('SELECT id, email, name, is_admin, lang FROM users WHERE id = ? AND active = 1', s.subject_id);
     if (!u) return;
-    return { kind: 'user', userId: u.id, email: u.email, name: u.name, isAdmin: !!u.is_admin };
+    return { kind: 'user', userId: u.id, email: u.email, name: u.name, isAdmin: !!u.is_admin, lang: u.lang === 'en' ? 'en' : 'it' };
   }
   const c = await first<any>(
     `SELECT c.id, c.email, c.supplier_id FROM supplier_contacts c JOIN suppliers s ON s.id = c.supplier_id

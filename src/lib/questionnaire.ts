@@ -9,6 +9,12 @@ export const QUESTION_TYPES: Record<string, string> = {
   yesno: 'Sì / No', select: 'Elenco valori', contacts: 'Tabella contatti', fields: 'Campi multipli',
   file: 'Allegato', acknowledge: 'Presa visione documento',
 };
+export const QUESTION_TYPES_EN: Record<string, string> = {
+  text: 'Short text', textarea: 'Long text', email: 'E-mail', number: 'Number', date: 'Date',
+  yesno: 'Yes / No', select: 'List of values', contacts: 'Contacts table', fields: 'Multiple fields',
+  file: 'Attachment', acknowledge: 'Document acknowledgement',
+};
+export const qTypeLabel = (t: string, lang: 'it' | 'en' = 'it') => (lang === 'en' ? QUESTION_TYPES_EN : QUESTION_TYPES)[t] ?? t;
 
 export interface Section {
   code: string; parent_code: string | null; label_it: string; label_en: string | null; sort: number; conditions: Cond[];

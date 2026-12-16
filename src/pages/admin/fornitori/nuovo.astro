@@ -1,10 +1,13 @@
 ---
 import Admin from '../../../layouts/Admin.astro';
+import { bi } from '../../../lib/i18n';
 import SupplierForm from '../../../components/SupplierForm.astro';
 import { adminOrNull } from '../../../lib/admin';
 import { run } from '../../../lib/db';
 import { formRefs, parseSupplierForm } from '../../../lib/supplierForm';
 import { ensureFolder } from '../../../lib/suppliers';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 const me = adminOrNull(Astro);
 if (!me) return Astro.redirect('/admin?err=perm');
@@ -15,7 +18,7 @@ let errors: string[] = [];
 
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
-  const r = await parseSupplierForm(fd, null);
+  const r = await parseSupplierForm(fd, null, lang);
   s = r.values; contacts = r.emails; errors = r.errors;
   if (!errors.length) {
     const v = r.values;
@@ -31,15 +34,15 @@ if (Astro.request.method === 'POST') {
   }
 }
 ---
-<Admin title="Nuovo fornitore">
-  <p><a href="/admin">Cruscotto</a></p>
-  <h1>Nuovo fornitore</h1>
+<Admin title={tr('Nuovo fornitore', 'New supplier')}>
+  <p><a href="/admin">{tr('Cruscotto', 'Dashboard')}</a></p>
+  <h1>{tr('Nuovo fornitore', 'New supplier')}</h1>
   <form method="post" class="panel">
     <SupplierForm s={s} contacts={contacts} types={types} sections={sections} errors={errors} />
     <div class="row">
-      <button class="btn" type="submit">Salva fornitore</button>
-      <a class="btn ghost" href="/admin">Annulla</a>
+      <button class="btn" type="submit">{tr('Salva fornitore', 'Save supplier')}</button>
+      <a class="btn ghost" href="/admin">{tr('Annulla', 'Cancel')}</a>
     </div>
   </form>
-  {types.length === 0 && <p class="notice warn">Non ci sono ancora tipologie fornitore: puoi aggiungerle in <a href="/admin/tipologie">Tipologie fornitore</a>.</p>}
+  {types.length === 0 && <p class="notice warn">{tr('Non ci sono ancora tipologie fornitore: puoi aggiungerle in', 'There are no supplier types yet: you can add them in')} <a href="/admin/tipologie">{tr('Tipologie fornitore', 'Supplier types')}</a>.</p>}
 </Admin>

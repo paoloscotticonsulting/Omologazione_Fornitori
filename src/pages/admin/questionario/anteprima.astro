@@ -5,24 +5,27 @@ import { adminOrNull } from '../../../lib/admin';
 import { all } from '../../../lib/db';
 import { itemsFor, loadLive, supplierTags, type Lang } from '../../../lib/questionnaire';
 import { cfg } from '../../../lib/config';
+import { bi } from '../../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
 const sp = Astro.url.searchParams;
-const lang: Lang = sp.get('lingua') === 'en' ? 'en' : 'it';
+const qLang: Lang = (sp.get('lingua') ?? lang) === 'en' ? 'en' : 'it';
 const types = await all<any>('SELECT id, label FROM supplier_types WHERE active = 1 ORDER BY sort');
 const typeId = Number(sp.get('tipo')) || null;
-const items = itemsFor(await loadLive(), { sections: null, lang, tags: typeId ? await supplierTags(typeId) : [] });
+const items = itemsFor(await loadLive(), { sections: null, lang: qLang, tags: typeId ? await supplierTags(typeId) : [] });
 ---
-<Admin title="Anteprima questionario">
-  <p><a href="/admin/questionario">Questionario</a></p>
+<Admin title={tr('Anteprima questionario', 'Questionnaire preview')}>
+  <p><a href="/admin/questionario">{tr('Questionario', 'Questionnaire')}</a></p>
   <div class="spread">
-    <h1>Anteprima come fornitore</h1>
+    <h1>{tr('Anteprima come fornitore', 'Preview as supplier')}</h1>
     <form class="row" method="get">
-      <select name="lingua" aria-label="Lingua"><option value="it">Fornitore IT</option><option value="en" selected={lang === 'en'}>Fornitore EN</option></select>
-      <select name="tipo" aria-label="Tipologia"><option value="">Nessuna tipologia</option>{types.map((t) => <option value={t.id} selected={t.id === typeId}>{t.label}</option>)}</select>
-      <button class="btn ghost" type="submit">Aggiorna</button>
+      <select name="lingua" aria-label={tr('Lingua', 'Language')}><option value="it">{tr('Fornitore IT', 'IT supplier')}</option><option value="en" selected={qLang === 'en'}>{tr('Fornitore EN', 'EN supplier')}</option></select>
+      <select name="tipo" aria-label={tr('Tipologia', 'Supplier type')}><option value="">{tr('Nessuna tipologia', 'No supplier type')}</option>{types.map((t) => <option value={t.id} selected={t.id === typeId}>{t.label}</option>)}</select>
+      <button class="btn ghost" type="submit">{tr('Aggiorna', 'Update')}</button>
     </form>
   </div>
-  <p class="notice warn">Anteprima della versione attuale con tutte le sezioni: puoi provare risposte e condizioni, ma nulla viene salvato e gli allegati non vengono caricati.</p>
-  <QuestionForm items={items} answers={new Map()} files={new Map()} qLang={lang} editable={true} mode="preview" maxMb={cfg().maxUploadMb} />
+  <p class="notice warn">{tr('Anteprima della versione attuale con tutte le sezioni: puoi provare risposte e condizioni, ma nulla viene salvato e gli allegati non vengono caricati.', 'Preview of the current version with all sections: you can try answers and conditions, but nothing is saved and attachments are not uploaded.')}</p>
+  <QuestionForm items={items} answers={new Map()} files={new Map()} qLang={qLang} editable={true} mode="preview" maxMb={cfg().maxUploadMb} />
 </Admin>

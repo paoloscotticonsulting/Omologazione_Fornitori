@@ -2,12 +2,15 @@
 import Admin from '../../../layouts/Admin.astro';
 import { adminOrNull } from '../../../lib/admin';
 import { all, first, run } from '../../../lib/db';
-import { QUESTION_TYPES } from '../../../lib/questionnaire';
+import { qTypeLabel } from '../../../lib/questionnaire';
 import { parseConds, OPERATORS } from '../../../lib/conditions';
 import { questionsOfTop, renumber, topMap } from '../../../lib/qadmin';
+import { bi } from '../../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
-const tops = await all<any>('SELECT code, label_it FROM sections WHERE parent_code IS NULL ORDER BY sort');
+const tops = await all<any>('SELECT code, label_it, label_en FROM sections WHERE parent_code IS NULL ORDER BY sort');
 const sec = Astro.url.searchParams.get('sezione') || tops[0]?.code;
 
 if (Astro.request.method === 'POST') {
@@ -34,44 +37,46 @@ if (Astro.request.method === 'POST') {
 }
 
 const qs = sec ? await questionsOfTop(sec) : [];
-const subs = new Map((await all<any>('SELECT code, label_it FROM sections')).map((s) => [s.code, s.label_it]));
-const condText = (raw: string) => parseConds(raw).map((c) => `${c.q} ${OPERATORS[c.op]}${c.v ? ' ' + c.v : ''}`).join(' e ');
+const subs = new Map((await all<any>('SELECT code, label_it, label_en FROM sections')).map((s) => [s.code, (lang === 'en' && s.label_en) || s.label_it]));
+const OPS_EN: Record<string, string> = { eq: 'is equal to', neq: 'is different from', in: 'is one of', filled: 'is filled in', empty: 'is not filled in' };
+const condText = (raw: string) => parseConds(raw).map((c) => `${c.q} ${lang === 'en' ? OPS_EN[c.op] : OPERATORS[c.op]}${c.v ? ' ' + c.v : ''}`).join(tr(' e ', ' and '));
 const ok = Astro.url.searchParams.get('ok');
 ---
-<Admin title="Questionario">
+<Admin title={tr('Questionario', 'Questionnaire')}>
   <div class="spread">
-    <h1>Questionario</h1>
+    <h1>{tr('Questionario', 'Questionnaire')}</h1>
     <div class="row">
-      <a class="btn ghost" href="/admin/questionario/anteprima">Anteprima come fornitore</a>
-      <a class="btn" href={`/admin/questionario/nuova?sezione=${sec}`}>Nuova domanda</a>
+      <a class="btn ghost" href="/admin/questionario/anteprima">{tr('Anteprima come fornitore', 'Preview as supplier')}</a>
+      <a class="btn" href={`/admin/questionario/nuova?sezione=${sec}`}>{tr('Nuova domanda', 'New question')}</a>
     </div>
   </div>
-  <p class="notice">Le modifiche valgono per i fornitori invitati da adesso in poi: chi ha già ricevuto l’invito resta sulla versione del questionario con cui è stato invitato.</p>
-  {ok && <p class="notice ok" role="status">Domanda salvata.</p>}
-  <nav class="tabs" aria-label="Sezioni">
-    {tops.map((t) => <a href={`?sezione=${t.code}`} aria-current={t.code === sec ? 'page' : undefined}>{t.code}<small>{t.label_it}</small></a>)}
+  <p class="notice">{tr('Le modifiche valgono per i fornitori invitati da adesso in poi: chi ha già ricevuto l’invito resta sulla versione del questionario con cui è stato invitato.', 'Changes apply to suppliers invited from now on: suppliers already invited keep the questionnaire version they were invited with.')}</p>
+  {ok && <p class="notice ok" role="status">{tr('Domanda salvata.', 'Question saved.')}</p>}
+  <nav class="tabs" aria-label={tr('Sezioni', 'Sections')}>
+    {tops.map((t) => <a href={`?sezione=${t.code}`} aria-current={t.code === sec ? 'page' : undefined}>{t.code}<small>{(lang === 'en' && t.label_en) || t.label_it}</small></a>)}
   </nav>
   <div class="scroll-x">
     <table class="data qs">
-      <thead><tr><th>Ordine</th><th>Codice</th><th>Domanda</th><th>Tipo</th><th>Obbl.</th><th>IT</th><th>EN</th><th>Tipologia</th><th>Visibile se</th><th></th></tr></thead>
+      <thead><tr><th>{tr('Ordine', 'Order')}</th><th>{tr('Codice', 'Code')}</th><th>{tr('Domanda', 'Question')}</th><th>{tr('Tipo', 'Type')}</th><th>{tr('Obbl.', 'Mand.')}</th><th>IT</th><th>EN</th><th>{tr('Tipologia', 'Supplier type')}</th><th>{tr('Visibile se', 'Visible if')}</th><th></th></tr></thead>
       <tbody>
         {qs.map((q, i) => (
           <tr id={q.code} class:list={[{ off: !q.active }]}>
             <td class="ord">
               <form method="post" class="row">
                 <input type="hidden" name="code" value={q.code} />
-                <button class="btn ghost small" name="action" value="up" disabled={i === 0} aria-label="Sposta su">↑</button>
-                <button class="btn ghost small" name="action" value="down" disabled={i === qs.length - 1} aria-label="Sposta giù">↓</button>
+                <button class="btn ghost small" name="action" value="up" disabled={i === 0} aria-label={tr('Sposta su', 'Move up')}>↑</button>
+                <button class="btn ghost small" name="action" value="down" disabled={i === qs.length - 1} aria-label={tr('Sposta giù', 'Move down')}>↓</button>
               </form>
             </td>
             <td>{q.code}{q.section_code !== sec && <small class="sub">{subs.get(q.section_code)}</small>}</td>
             <td class="txt">
-              {q.group_label && <small class="grp">{q.group_label}</small>}
-              <a href={`/admin/questionario/${q.code}`}>{q.text_it.length > 140 ? q.text_it.slice(0, 137) + '…' : q.text_it}</a>
-              {!q.help_it && <small class="warn">Testo informativo mancante</small>}
+              {q.group_label && <small class="grp">{(lang === 'en' && q.group_label_en) || q.group_label}</small>}
+              <a href={`/admin/questionario/${q.code}`}>{(() => { const tx = (lang === 'en' && q.text_en) || q.text_it; return tx.length > 140 ? tx.slice(0, 137) + '…' : tx; })()}</a>
+              {!q.help_it && <small class="warn">{tr('Testo informativo mancante', 'Help text missing')}</small>}
+              {q.text_it && !q.text_en && q.show_en ? <small class="warn">{tr('Traduzione inglese mancante', 'English translation missing')}</small> : null}
             </td>
-            <td>{QUESTION_TYPES[q.type] ?? q.type}</td>
-            <td>{q.required ? 'Sì' : ''}</td>
+            <td>{qTypeLabel(q.type, lang)}</td>
+            <td>{q.required ? tr('Sì', 'Yes') : ''}</td>
             <td>{q.show_it ? '✓' : ''}</td>
             <td>{q.show_en ? '✓' : ''}</td>
             <td>{q.tags}</td>
@@ -79,7 +84,7 @@ const ok = Astro.url.searchParams.get('ok');
             <td>
               <form method="post">
                 <input type="hidden" name="code" value={q.code} />
-                <button class="btn ghost small" name="action" value="toggle">{q.active ? 'Disattiva' : 'Riattiva'}</button>
+                <button class="btn ghost small" name="action" value="toggle">{q.active ? tr('Disattiva', 'Deactivate') : tr('Riattiva', 'Reactivate')}</button>
               </form>
             </td>
           </tr>

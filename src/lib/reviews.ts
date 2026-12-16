@@ -7,9 +7,22 @@ import { mailIntegration, mailSectionReady } from './mail';
 
 /** Utenti attivi responsabili di una sezione principale */
 export async function reviewersOf(section: string) {
-  return all<{ id: number; email: string; name: string | null }>(
-    `SELECT u.id, u.email, u.name FROM users u JOIN user_sections us ON us.user_id = u.id
+  return all<{ id: number; email: string; name: string | null; lang: 'it' | 'en' }>(
+    `SELECT u.id, u.email, u.name, u.lang FROM users u JOIN user_sections us ON us.user_id = u.id
      WHERE us.section_code = ? AND u.active = 1 ORDER BY u.email`, section);
+}
+
+/** Chi riceve le mail interne di una sezione: i responsabili oppure, se non ce ne sono, gli amministratori; raggruppati per lingua */
+export async function internalRecipients(section: string): Promise<Map<'it' | 'en', string[]>> {
+  let users: { email: string; lang: string }[] = await reviewersOf(section);
+  if (!users.length) users = await all<any>('SELECT email, lang FROM users WHERE is_admin = 1 AND active = 1');
+  const out = new Map<'it' | 'en', string[]>();
+  for (const u of users) {
+    const l = u.lang === 'en' ? 'en' : 'it';
+    if (!out.has(l)) out.set(l, []);
+    out.get(l)!.push(u.email);
+  }
+  return out;
 }
 
 /** Sezioni di cui l'utente è responsabile */
@@ -31,14 +44,15 @@ export async function refreshAndNotify(supplierId: number, origin: string) {
   if (!s || s.status === 'da_invitare') return progress;
   const assigned = String(s.sections).split(',').filter(Boolean);
   const ready = await all<any>(
-    `SELECT r.section_code, sec.label_it FROM section_reviews r JOIN sections sec ON sec.code = r.section_code
+    `SELECT r.section_code, sec.label_it, sec.label_en FROM section_reviews r JOIN sections sec ON sec.code = r.section_code
      WHERE r.supplier_id = ? AND r.progress = 100 AND r.outcome IS NULL AND r.notified_at IS NULL`, supplierId);
   for (const r of ready.filter((x) => assigned.includes(x.section_code))) {
-    let to = (await reviewersOf(r.section_code)).map((u) => u.email);
-    // Nessun responsabile assegnato: avvisa gli amministratori
-    if (!to.length) to = (await all<any>('SELECT email FROM users WHERE is_admin = 1 AND active = 1')).map((u) => u.email);
+    // responsabili della sezione (o amministratori se non ce ne sono), ognuno nella sua lingua
+    const groups = await internalRecipients(r.section_code);
     try {
-      if (to.length) await mailSectionReady(to, s.name, r.label_it, `${origin}/admin/fornitori/${supplierId}/risposte#sec-${r.section_code}`, origin);
+      for (const [l, to] of groups) {
+        await mailSectionReady(to, s.name, l === 'en' && r.label_en ? r.label_en : r.label_it, `${origin}/admin/fornitori/${supplierId}/risposte#sec-${r.section_code}`, origin, l);
+      }
       await run('UPDATE section_reviews SET notified_at = ? WHERE supplier_id = ? AND section_code = ?', nowIso(), supplierId, r.section_code);
     } catch (e) { console.error('mail sezione', e); }
   }
@@ -62,7 +76,7 @@ export async function evaluateSection(supplierId: number, section: string, outco
     outcome, note || null, actor, nowIso(), supplierId, section);
   const s = await first<any>('SELECT status FROM suppliers WHERE id = ?', supplierId);
   await run('INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)',
-    supplierId, s.status, s.status, `Sezione ${section}: ${OUTCOME_LABEL[outcome]}${note ? `. ${note}` : ''}`, actor);
+    supplierId, s.status, s.status, `Sezione ${section}: ${OUTCOME_LABEL[outcome].it}${note ? `. ${note}` : ''}`, actor);
   await recomputeFinal(supplierId, actor);
 }
 

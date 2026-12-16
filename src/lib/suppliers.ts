@@ -41,9 +41,9 @@ export async function contactsOf(supplierId: number) {
  * cestino del sito), poi tutti i dati nel database. Se SharePoint non risponde non cancella nulla, così non restano
  * file orfani.
  */
-export async function deleteSupplier(supplierId: number): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+export async function deleteSupplier(supplierId: number, lang: 'it' | 'en' = 'it'): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
   const s = await first<any>('SELECT id, name, sp_folder_id FROM suppliers WHERE id = ?', supplierId);
-  if (!s) return { ok: false, error: 'Fornitore non trovato.' };
+  if (!s) return { ok: false, error: lang === 'en' ? 'Supplier not found.' : 'Fornitore non trovato.' };
   try {
     if (s.sp_folder_id) await deleteItem(s.sp_folder_id);
     else {
@@ -56,7 +56,7 @@ export async function deleteSupplier(supplierId: number): Promise<{ ok: true; na
     }
   } catch (e) {
     console.error('eliminazione SharePoint', supplierId, e);
-    return { ok: false, error: 'Non è stato possibile eliminare la cartella su SharePoint: il fornitore non è stato cancellato. Riprova più tardi o verifica i permessi del sito.' };
+    return { ok: false, error: lang === 'en' ? 'The SharePoint folder could not be deleted: the supplier has not been deleted. Try again later or check the site permissions.' : 'Non è stato possibile eliminare la cartella su SharePoint: il fornitore non è stato cancellato. Riprova più tardi o verifica i permessi del sito.' };
   }
   const contacts = await all<{ id: number; email: string }>('SELECT id, email FROM supplier_contacts WHERE supplier_id = ?', supplierId);
   const d = db();

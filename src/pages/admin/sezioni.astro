@@ -5,6 +5,9 @@ import { adminOrNull, str } from '../../lib/admin';
 import { all, run } from '../../lib/db';
 import { parseConds } from '../../lib/conditions';
 import { readConds } from '../../lib/condForm';
+import { bi } from '../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 if (!adminOrNull(Astro)) return Astro.redirect('/admin?err=perm');
 let saved = false;
@@ -17,28 +20,28 @@ if (Astro.request.method === 'POST') {
   saved = true;
 }
 const sections = await all<any>('SELECT * FROM sections ORDER BY sort');
-const qs = (await all<any>('SELECT code, text_it FROM questions WHERE active = 1 ORDER BY section_code, sort'))
-  .map((x) => ({ code: x.code, label: x.text_it.length > 70 ? x.text_it.slice(0, 67) + '…' : x.text_it }));
+const qs = (await all<any>('SELECT code, text_it, text_en FROM questions WHERE active = 1 ORDER BY section_code, sort'))
+  .map((x) => { const tx = (lang === 'en' && x.text_en) || x.text_it; return { code: x.code, label: tx.length > 70 ? tx.slice(0, 67) + '…' : tx }; });
 ---
-<Admin title="Sezioni">
-  <h1>Sezioni</h1>
-  <p>Le sezioni principali sono quelle che si spuntano nell’anagrafica del fornitore. Le sottosezioni non compaiono in anagrafica: servono ad aprire o chiudere un gruppo di domande in base a una risposta, come Ambiente e Sicurezza che si chiudono quando il fornitore è certificato ISO 14001 o ISO 45001.</p>
-  {saved && <p class="notice ok" role="status">Sezione salvata.</p>}
+<Admin title={tr('Sezioni', 'Sections')}>
+  <h1>{tr('Sezioni', 'Sections')}</h1>
+  <p>{tr('Le sezioni principali sono quelle che si spuntano nell’anagrafica del fornitore. Le sottosezioni non compaiono in anagrafica: servono ad aprire o chiudere un gruppo di domande in base a una risposta, come Ambiente e Sicurezza che si chiudono quando il fornitore è certificato ISO 14001 o ISO 45001.', 'The main sections are those ticked in the supplier master data. Subsections do not appear in the master data: they open or close a group of questions depending on an answer, like Environment and Safety, which close when the supplier is ISO 14001 or ISO 45001 certified.')}</p>
+  {saved && <p class="notice ok" role="status">{tr('Sezione salvata.', 'Section saved.')}</p>}
   {sections.map((s) => (
     <form method="post" class="panel">
       <input type="hidden" name="code" value={s.code} />
       <h2>{s.parent_code ? `${s.parent_code} › ` : ''}{s.code}</h2>
       <div class="grid2">
-        <div class="field"><label>Nome in italiano<input name="label_it" type="text" value={s.label_it} /></label></div>
-        <div class="field"><label>Nome in inglese<input name="label_en" type="text" value={s.label_en ?? ''} /></label></div>
+        <div class="field"><label>{tr('Nome in italiano', 'Italian name')}<input name="label_it" type="text" value={s.label_it} /></label></div>
+        <div class="field"><label>{tr('Nome in inglese', 'English name')}<input name="label_en" type="text" value={s.label_en ?? ''} /></label></div>
       </div>
       {s.parent_code ? (
         <>
-          <p class="lab">Sottosezione visibile se</p>
+          <p class="lab">{tr('Sottosezione visibile se', 'Subsection visible if')}</p>
           <CondEditor conds={parseConds(s.conditions)} questions={qs} rows={2} />
         </>
       ) : null}
-      <button class="btn small" type="submit">Salva</button>
+      <button class="btn small" type="submit">{tr('Salva', 'Save')}</button>
     </form>
   ))}
 </Admin>

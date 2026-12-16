@@ -5,8 +5,11 @@ import Prefs from '../components/Prefs.astro';
 import { all } from '../lib/db';
 import { sectionsOfUser } from '../lib/reviews';
 import { docInfo } from '../lib/renewals';
+import { bi } from '../lib/i18n';
 interface Props { title: string }
 const auth = Astro.locals.auth;
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 const isAdmin = auth?.kind === 'user' && auth.isAdmin;
 const path = Astro.url.pathname;
 // documenti rinnovati da verificare: tutti per gli admin, solo le proprie sezioni per i responsabili
@@ -20,31 +23,31 @@ if (auth?.kind === 'user') {
   }
 }
 const nav = [
-  { href: '/admin', label: 'Cruscotto', match: (p: string) => p === '/admin' || p.startsWith('/admin/fornitori') },
-  { href: '/admin/documenti', label: 'Rinnovi documenti', badge: pendingDocs },
-  { href: '/admin/statistiche', label: 'Statistiche' },
-  { href: '/admin/export', label: 'Export Excel', download: true },
+  { href: '/admin', label: tr('Cruscotto', 'Dashboard'), match: (p: string) => p === '/admin' || p.startsWith('/admin/fornitori') },
+  { href: '/admin/documenti', label: tr('Rinnovi documenti', 'Document renewals'), badge: pendingDocs },
+  { href: '/admin/statistiche', label: tr('Statistiche', 'Statistics') },
+  { href: '/admin/export', label: tr('Export Excel', 'Excel export'), download: true },
   ...(isAdmin ? [
-    { href: '/admin/questionario', label: 'Questionario' },
-    { href: '/admin/sezioni', label: 'Sezioni' },
-    { href: '/admin/tipologie', label: 'Tipologie fornitore' },
-    { href: '/admin/utenti', label: 'Utenti e ruoli' },
+    { href: '/admin/questionario', label: tr('Questionario', 'Questionnaire') },
+    { href: '/admin/sezioni', label: tr('Sezioni', 'Sections') },
+    { href: '/admin/tipologie', label: tr('Tipologie fornitore', 'Supplier types') },
+    { href: '/admin/utenti', label: tr('Utenti e ruoli', 'Users and roles') },
   ] : []),
 ];
 const active = (n: any) => (n.match ? n.match(path) : path.startsWith(n.href));
 ---
-<Base title={Astro.props.title} lang="it">
+<Base title={Astro.props.title} lang={lang}>
   <div class="shell">
     <aside class="admin-nav">
       <a href="/admin" class="brand"><Logo height={20} /></a>
-      <p class="portal">Omologazione fornitori</p>
+      <p class="portal">{tr('Omologazione fornitori', 'Supplier qualification')}</p>
       <nav>
-        {nav.map((n: any) => <a href={n.href} aria-current={active(n) ? 'page' : undefined} download={n.download ? '' : undefined}>{n.label}{n.badge ? <span class="nbadge" title="Documenti da verificare">{n.badge}</span> : null}</a>)}
+        {nav.map((n: any) => <a href={n.href} aria-current={active(n) ? 'page' : undefined} download={n.download ? '' : undefined}>{n.label}{n.badge ? <span class="nbadge" title={tr('Documenti da verificare', 'Documents to be checked')}>{n.badge}</span> : null}</a>)}
       </nav>
       <div class="me">
-        <p>{auth?.kind === 'user' ? (auth.name || auth.email) : ''}<br /><small>{isAdmin ? 'Amministratore' : 'Utente Chromavis'}</small></p>
-        <Prefs showLang={false} />
-        <form method="post" action="/logout"><button class="btn ghost small" type="submit">Esci</button></form>
+        <p>{auth?.kind === 'user' ? (auth.name || auth.email) : ''}<br /><small>{isAdmin ? tr('Amministratore', 'Administrator') : tr('Utente Chromavis', 'Chromavis user')}</small></p>
+        <Prefs />
+        <form method="post" action="/logout"><button class="btn ghost small" type="submit">{tr('Esci', 'Sign out')}</button></form>
       </div>
     </aside>
     <main class="content">

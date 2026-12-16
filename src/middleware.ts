@@ -1,6 +1,7 @@
 import { defineMiddleware } from 'astro:middleware';
 import { SESSION_COOKIE, loadSession } from './lib/auth';
-import { uiLang } from './lib/i18n';
+import { LANG_COOKIE, uiLang } from './lib/i18n';
+import { run } from './lib/db';
 
 const PUBLIC = [/^\/login\/?$/, /^\/legal\//, /^\/auth\//, /^\/api\/auth\//, /^\/api\/import\//, /^\/_astro\//, /^\/docs\//];
 
@@ -42,7 +43,7 @@ function secure(res: Response, isStatic: boolean) {
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
   const isStatic = /\.(png|svg|ico|css|js|woff2?|pdf)$/.test(ctx.url.pathname);
-  return secure(await handle(ctx, next), isStatic);
+  return secure((await handle(ctx, next)) as Response, isStatic);
 });
 
 const handle: Parameters<typeof defineMiddleware>[0] = async (ctx, next) => {
@@ -52,6 +53,13 @@ const handle: Parameters<typeof defineMiddleware>[0] = async (ctx, next) => {
   const isStatic = /\.(png|svg|ico|css|js|woff2?|pdf)$/.test(path);
   if (!isStatic) ctx.locals.auth = await loadSession(ctx.cookies.get(SESSION_COOKIE)?.value);
   const auth = ctx.locals.auth;
+  // personale Chromavis: la lingua scelta con le bandiere viene ricordata sull'utente (serve anche per le mail interne)
+  if (auth?.kind === 'user') {
+    const chosen = ctx.cookies.get(LANG_COOKIE)?.value;
+    if (chosen === 'it' || chosen === 'en') {
+      if (chosen !== auth.lang) { await run('UPDATE users SET lang = ? WHERE id = ?', chosen, auth.userId); auth.lang = chosen; }
+    } else ctx.locals.lang = auth.lang;
+  }
   const isApi = path.startsWith('/api/');
   const deny = (status: number) =>
     isApi ? new Response(JSON.stringify({ error: status === 401 ? 'unauthenticated' : 'forbidden' }), { status, headers: { 'Content-Type': 'application/json' } })

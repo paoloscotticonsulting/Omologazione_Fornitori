@@ -12,6 +12,9 @@ import { refreshAndNotify } from '../../../lib/reviews';
 import { mailIntegration, mailInvite } from '../../../lib/mail';
 import { LEGACY_PREFIX, legacyTypes } from '../../../lib/legacy';
 import { canReviewFile, daysLeft } from '../../../lib/renewals';
+import { bi } from '../../../lib/i18n';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
 
 const auth = Astro.locals.auth;
 if (auth?.kind !== 'user') return Astro.redirect('/login');
@@ -32,7 +35,7 @@ if (Astro.request.method === 'POST') {
 
   if (action === 'save') {
     if (!isAdmin) return Astro.redirect('/admin?err=perm');
-    const r = await parseSupplierForm(fd, id);
+    const r = await parseSupplierForm(fd, id, lang);
     formErrors = r.errors;
     if (!formErrors.length) {
       const v = r.values;
@@ -61,14 +64,14 @@ if (Astro.request.method === 'POST') {
         id, s.status, s.status, `Invito reinviato a ${to.join(', ')}`, auth.email);
       await refreshAndNotify(id, Astro.url.origin);
       return back('invito');
-    } catch (e) { console.error('invite', e); errors = ['Invio dell’invito non riuscito. Verifica la configurazione della casella di posta e riprova.']; }
+    } catch (e) { console.error('invite', e); errors = [tr('Invio dell’invito non riuscito. Verifica la configurazione della casella di posta e riprova.', 'The invitation could not be sent. Check the mailbox configuration and try again.')]; }
   } else if (action === 'delete') {
     if (!isAdmin) return Astro.redirect('/admin?err=perm');
     const typed = str(fd, 'confirm_name', 300);
     if (typed.toLowerCase() !== String(s.name).trim().toLowerCase()) {
-      errors = ['Per eliminare il fornitore scrivi la ragione sociale esattamente come appare nel titolo.'];
+      errors = [tr('Per eliminare il fornitore scrivi la ragione sociale esattamente come appare nel titolo.', 'To delete the supplier, type the company name exactly as it appears in the title.')];
     } else {
-      const r = await deleteSupplier(id);
+      const r = await deleteSupplier(id, lang);
       if (r.ok) return Astro.redirect(`/admin?eliminato=${encodeURIComponent(r.name)}`);
       errors = [r.error];
     }
@@ -98,13 +101,13 @@ if (Astro.request.method === 'POST') {
     }
     return back('nda');
   } else if (action === 'folder') {
-    try { await ensureFolder(id); return back('cartella'); } catch (e) { console.error(e); errors = ['Creazione della cartella SharePoint non riuscita. Verifica la configurazione.']; }
+    try { await ensureFolder(id); return back('cartella'); } catch (e) { console.error(e); errors = [tr('Creazione della cartella SharePoint non riuscita. Verifica la configurazione.', 'The SharePoint folder could not be created. Check the configuration.')]; }
   } else if (action in ACTIONS) {
     const a = ACTIONS[action as Action];
     const note = str(fd, 'note', 4000);
     if (a.adminOnly && !isAdmin) return Astro.redirect('/admin?err=perm');
-    if (!a.from.includes(s.status)) errors = ['L’operazione non è disponibile nello stato attuale.'];
-    else if (a.needsNote && !note) errors = ['Scrivi una nota: verrà registrata nello storico' + (action === 'reopen' ? ' e inviata al fornitore.' : '.')];
+    if (!a.from.includes(s.status)) errors = [tr('L’operazione non è disponibile nello stato attuale.', 'This operation is not available in the current status.')];
+    else if (a.needsNote && !note) errors = [action === 'reopen' ? tr('Scrivi una nota: verrà registrata nello storico e inviata al fornitore.', 'Write a note: it will be recorded in the history and sent to the supplier.') : tr('Scrivi una nota: verrà registrata nello storico.', 'Write a note: it will be recorded in the history.')];
     else {
       await setStatus(id, a.to, auth.email, note || null);
       if (action === 'reopen') {
@@ -127,16 +130,16 @@ const fileStats = await first<any>(
    FROM files WHERE supplier_id = ? AND deleted = 0 AND superseded = 0 AND (review_status IS NULL OR review_status = 'confermato')`, id);
 const ok = Astro.url.searchParams.get('ok');
 const okMsg: Record<string, string> = {
-  creato: 'Fornitore creato e cartella SharePoint predisposta.',
-  creato_nofolder: 'Fornitore creato. La cartella SharePoint non è stata creata: riprova con «Crea cartella SharePoint».',
-  salvato: 'Anagrafica salvata.', invito: 'Invito inviato.', stato: 'Stato aggiornato.', cartella: 'Cartella SharePoint creata.',
-  stato_nomail: 'Stato aggiornato, ma l’e-mail al fornitore non è partita.',
-  nda: 'Flag NDA salvato.',
-  exp: 'Scadenza aggiornata.',
-  exp_err: 'Data non valida.',
+  creato: tr('Fornitore creato e cartella SharePoint predisposta.', 'Supplier created and SharePoint folder prepared.'),
+  creato_nofolder: tr('Fornitore creato. La cartella SharePoint non è stata creata: riprova con «Crea cartella SharePoint».', 'Supplier created. The SharePoint folder was not created: try again with «Create SharePoint folder».'),
+  salvato: tr('Anagrafica salvata.', 'Master data saved.'), invito: tr('Invito inviato.', 'Invitation sent.'), stato: tr('Stato aggiornato.', 'Status updated.'), cartella: tr('Cartella SharePoint creata.', 'SharePoint folder created.'),
+  stato_nomail: tr('Stato aggiornato, ma l’e-mail al fornitore non è partita.', 'Status updated, but the e-mail to the supplier was not sent.'),
+  nda: tr('Flag NDA salvato.', 'NDA flag saved.'),
+  exp: tr('Scadenza aggiornata.', 'Expiry date updated.'),
+  exp_err: tr('Data non valida.', 'Invalid date.'),
 };
 const secRows = (await all<any>(
-  `SELECT sec.code, sec.label_it, r.progress, r.outcome, r.note, r.reviewer, r.reviewed_at FROM sections sec
+  `SELECT sec.code, sec.label_it, sec.label_en, r.progress, r.outcome, r.note, r.reviewer, r.reviewed_at FROM sections sec
    LEFT JOIN section_reviews r ON r.section_code = sec.code AND r.supplier_id = ?
    WHERE sec.parent_code IS NULL ORDER BY sec.sort`, id)).filter((r) => String(s.sections).split(',').includes(r.code));
 // ------------------------------------------------------------------ gestione precedente
@@ -152,25 +155,25 @@ for (const d of legacyDocs) if (await canReviewFile(auth, d.id)) editable.add(d.
 const legacyArchive = await all<any>('SELECT * FROM legacy_files WHERE supplier_id = ? ORDER BY name', id);
 const hasLegacy = legacyIds.length > 0 || legacyDocs.length > 0 || legacyArchive.length > 0;
 const expText = (e: string | null) => {
-  if (!e) return { cls: '', text: 'senza scadenza' };
+  if (!e) return { cls: '', text: tr('senza scadenza', 'no expiry') };
   const n = daysLeft(e);
-  return n < 0 ? { cls: 'bad', text: `${fmtDate(e)}, scaduto` } : n <= 60 ? { cls: 'warn', text: `${fmtDate(e)}, tra ${n} gg` } : { cls: '', text: fmtDate(e) };
+  return n < 0 ? { cls: 'bad', text: `${fmtDate(e)}, ${tr('scaduto', 'expired')}` } : n <= 60 ? { cls: 'warn', text: `${fmtDate(e)}, ${tr(`tra ${n} gg`, `in ${n} days`)}` } : { cls: '', text: fmtDate(e) };
 };
 const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][])
   .filter(([, a]) => a.from.includes(s.status) && (!a.adminOnly || isAdmin));
 ---
 <Admin title={s.name}>
-  <p><a href="/admin">Cruscotto</a></p>
+  <p><a href="/admin">{tr('Cruscotto', 'Dashboard')}</a></p>
   <div class="spread head">
     <div>
       <h1>{s.name}</h1>
       <div class="row">
-        <span class={`badge st-${s.status}`}>{statusLabel(s.status)}</span>
-        <span class="muted">{s.coded ? `Codificato, codice Oracle ${s.oracle_code}` : 'Non codificato'}</span>
+        <span class={`badge st-${s.status}`}>{statusLabel(s.status, lang)}</span>
+        <span class="muted">{s.coded ? tr(`Codificato, codice Oracle ${s.oracle_code}`, `Coded, Oracle code ${s.oracle_code}`) : tr('Non codificato', 'Not coded')}</span>
       </div>
     </div>
     <div class="prog">
-      <small class="muted">Domande obbligatorie completate</small>
+      <small class="muted">{tr('Domande obbligatorie completate', 'Mandatory questions completed')}</small>
       <div class="row"><div class="bar bw-180"><span class={wCls(s.progress)}></span></div><strong>{s.progress}%</strong></div>
     </div>
   </div>
@@ -181,36 +184,36 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
   <div class="cols">
     <div>
       <section class="panel">
-        <h2>Omologazione</h2>
+        <h2>{tr('Omologazione', 'Qualification')}</h2>
         <div class="row links">
-          <a class="btn ghost small" href={`/admin/fornitori/${id}/risposte`}>Visualizza risposte</a>
-          <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>Esporta Excel</a>
-          {s.sp_folder_url ? <a class="btn ghost small" href={s.sp_folder_url} target="_blank" rel="noopener">Cartella SharePoint</a>
-            : <form method="post"><input type="hidden" name="action" value="folder" /><button class="btn ghost small">Crea cartella SharePoint</button></form>}
+          <a class="btn ghost small" href={`/admin/fornitori/${id}/risposte`}>{tr('Visualizza risposte', 'View answers')}</a>
+          <a class="btn ghost small" href={`/admin/fornitori/${id}/export`} download>{tr('Esporta Excel', 'Export to Excel')}</a>
+          {s.sp_folder_url ? <a class="btn ghost small" href={s.sp_folder_url} target="_blank" rel="noopener">{tr('Cartella SharePoint', 'SharePoint folder')}</a>
+            : <form method="post"><input type="hidden" name="action" value="folder" /><button class="btn ghost small">{tr('Crea cartella SharePoint', 'Create SharePoint folder')}</button></form>}
         </div>
         <dl class="facts">
-          <dt>Invitato</dt><dd>{fmtDateTime(s.invited_at) || '—'}</dd>
-          <dt>Inviato dal fornitore</dt><dd>{fmtDateTime(s.submitted_at) || '—'}</dd>
-          <dt>Versione questionario</dt><dd>{snap ? `n. ${snap.id} del ${fmtDate(snap.created_at)}` : 'Assegnata all’invio dell’invito'}</dd>
-          <dt>Allegati</dt><dd><a href={`/admin/documenti?fornitore=${id}`}>{fileStats?.n ?? 0} documenti in vigore</a>{fileStats?.expired ? `, ${fileStats.expired} scaduti` : ''}{fileStats?.soon ? `, ${fileStats.soon} in scadenza entro 60 giorni` : ''}</dd>
+          <dt>{tr('Invitato', 'Invited')}</dt><dd>{fmtDateTime(s.invited_at) || '—'}</dd>
+          <dt>{tr('Inviato dal fornitore', 'Submitted by the supplier')}</dt><dd>{fmtDateTime(s.submitted_at) || '—'}</dd>
+          <dt>{tr('Versione questionario', 'Questionnaire version')}</dt><dd>{snap ? tr(`n. ${snap.id} del ${fmtDate(snap.created_at)}`, `no. ${snap.id} of ${fmtDate(snap.created_at)}`) : tr('Assegnata all’invio dell’invito', 'Assigned when the invitation is sent')}</dd>
+          <dt>{tr('Allegati', 'Attachments')}</dt><dd><a href={`/admin/documenti?fornitore=${id}`}>{fileStats?.n ?? 0} {tr('documenti in vigore', 'current documents')}</a>{fileStats?.expired ? `, ${fileStats.expired} ${tr('scaduti', 'expired')}` : ''}{fileStats?.soon ? `, ${fileStats.soon} ${tr('in scadenza entro 60 giorni', 'expiring within 60 days')}` : ''}</dd>
         </dl>
 
         {isAdmin && (
           <form method="post" class="invite">
             <input type="hidden" name="action" value="invite" />
-            <button class="btn" type="submit">{s.status === 'da_invitare' ? 'Invia invito al questionario' : 'Reinvia invito'}</button>
-            <p class="hint">L’invito parte verso {contactRows.map((c) => c.email).join(' e ')} in {s.lang === 'en' ? 'inglese' : 'italiano'}.
-              {s.status === 'da_invitare' && ' Il fornitore riceverà la versione attuale del questionario.'}</p>
+            <button class="btn" type="submit">{s.status === 'da_invitare' ? tr('Invia invito al questionario', 'Send questionnaire invitation') : tr('Reinvia invito', 'Resend invitation')}</button>
+            <p class="hint">{tr(`L’invito parte verso ${contactRows.map((c) => c.email).join(' e ')} in ${s.lang === 'en' ? 'inglese' : 'italiano'}.`, `The invitation goes to ${contactRows.map((c) => c.email).join(' and ')} in ${s.lang === 'en' ? 'English' : 'Italian'}.`)}
+              {s.status === 'da_invitare' && tr(' Il fornitore riceverà la versione attuale del questionario.', ' The supplier will receive the current version of the questionnaire.')}</p>
           </form>
         )}
 
         {actions.length > 0 && (
           <form method="post" class="actions">
-            <label for="note">Nota <small>(obbligatoria per la richiesta di integrazione, viene inviata al fornitore)</small></label>
+            <label for="note">{tr('Nota', 'Note')} <small>{tr('(obbligatoria per la richiesta di integrazione, viene inviata al fornitore)', '(mandatory when requesting additional information; it is sent to the supplier)')}</small></label>
             <textarea id="note" name="note" maxlength="4000"></textarea>
             <div class="row">
               {actions.map(([key, a]) => (
-                <button class="btn ghost" name="action" value={key} type="submit">{a.label}</button>
+                <button class="btn ghost" name="action" value={key} type="submit">{a.label[lang]}</button>
               ))}
             </div>
           </form>
@@ -218,16 +221,16 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
       </section>
 
       <section class="panel">
-        <div class="spread"><h2>Valutazione delle sezioni</h2><a class="btn ghost small" href={`/admin/fornitori/${id}/risposte`}>Valuta le sezioni</a></div>
-        <p class="hint">L’esito del fornitore si calcola in automatico quando tutte le sezioni sono valutate.</p>
+        <div class="spread"><h2>{tr('Valutazione delle sezioni', 'Section evaluation')}</h2><a class="btn ghost small" href={`/admin/fornitori/${id}/risposte`}>{tr('Valuta le sezioni', 'Evaluate the sections')}</a></div>
+        <p class="hint">{tr('L’esito del fornitore si calcola in automatico quando tutte le sezioni sono valutate.', 'The supplier result is calculated automatically when all sections have been evaluated.')}</p>
         <table class="data">
-          <thead><tr><th>Sezione</th><th>Completamento</th><th>Esito</th><th>Valutata da</th></tr></thead>
+          <thead><tr><th>{tr('Sezione', 'Section')}</th><th>{tr('Completamento', 'Completion')}</th><th>{tr('Esito', 'Result')}</th><th>{tr('Valutata da', 'Evaluated by')}</th></tr></thead>
           <tbody>
             {secRows.map((r) => (
               <tr>
-                <td><a href={`/admin/fornitori/${id}/risposte#sec-${r.code}`}>{r.code}</a> <small class="muted">{r.label_it}</small></td>
+                <td><a href={`/admin/fornitori/${id}/risposte#sec-${r.code}`}>{r.code}</a> <small class="muted">{lang === 'en' && r.label_en ? r.label_en : r.label_it}</small></td>
                 <td><div class="row"><div class="bar bw-80"><span class={wCls(r.progress ?? 0)}></span></div><small>{r.progress ?? 0}%</small></div></td>
-                <td><span class={`secchip ${outcomeClass(r.outcome)}`}>{outcomeLabel(r.outcome)}</span>{r.note && <p class="secnote">{r.note}</p>}</td>
+                <td><span class={`secchip ${outcomeClass(r.outcome)}`}>{outcomeLabel(r.outcome, lang)}</span>{r.note && <p class="secnote">{r.note}</p>}</td>
                 <td>{r.reviewer ? <>{r.reviewer}<br /><small class="muted">{fmtDateTime(r.reviewed_at)}</small></> : '—'}</td>
               </tr>
             ))}
@@ -237,65 +240,65 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
 
       {hasLegacy && (
         <section class="panel">
-          <h2>Gestione precedente</h2>
-          <p class="hint">Dati importati dalla vecchia omologazione in Oracle{legacyIds.length ? ` (ID ${legacyIds.join(', ')})` : ''}. Gli avvisi di scadenza vanno al fornitore e ai responsabili della sezione del documento quando è attivo «Abilita invio scadenze fornitori importati» in <a href="/admin/documenti">Rinnovi documenti</a>. Lasciando vuota la data il documento diventa senza scadenza.</p>
+          <h2>{tr('Gestione precedente', 'Previous system')}</h2>
+          <p class="hint">{tr('Dati importati dalla vecchia omologazione in Oracle', 'Data imported from the old qualification in Oracle')}{legacyIds.length ? ` (ID ${legacyIds.join(', ')})` : ''}. {tr('Gli avvisi di scadenza vanno al fornitore e ai responsabili della sezione del documento quando è attivo «Abilita invio scadenze fornitori importati» in', 'Expiry reminders go to the supplier and to the owners of the document section when «Enable expiry reminders for imported suppliers» is on in')} <a href="/admin/documenti">{tr('Rinnovi documenti', 'Document renewals')}</a>. {tr('Lasciando vuota la data il documento diventa senza scadenza.', 'Leaving the date empty makes the document «no expiry».')}</p>
           <form method="post" class="row ndaform">
             <input type="hidden" name="action" value="nda" />
-            <label class="check"><input type="checkbox" name="nda" value="1" checked={!!s.nda} disabled={!isAdmin} /> NDA presente</label>
-            {isAdmin && <button class="btn ghost small" type="submit">Salva</button>}
+            <label class="check"><input type="checkbox" name="nda" value="1" checked={!!s.nda} disabled={!isAdmin} /> {tr('NDA presente', 'NDA in place')}</label>
+            {isAdmin && <button class="btn ghost small" type="submit">{tr('Salva', 'Save')}</button>}
           </form>
           {legacyDocs.length > 0 && (
             <div class="scroll-x"><table class="data">
-              <thead><tr><th>Documento</th><th>Scadenza</th><th>Note</th><th>Rinnovo</th></tr></thead>
+              <thead><tr><th>{tr('Documento', 'Document')}</th><th>{tr('Scadenza', 'Expiry')}</th><th>{tr('Note', 'Notes')}</th><th>{tr('Rinnovo', 'Renewal')}</th></tr></thead>
               <tbody>{legacyDocs.map((d) => {
                 const e = expText(d.expiry_date);
                 return (
                   <tr>
-                    <td>{lTypes.get(d.question_code)?.label_it ?? d.question_code}{d.sp_item_id && <><br /><a href={`/api/file/${d.id}`}><small>{d.name}</small></a></>}</td>
+                    <td>{(lang === 'en' ? lTypes.get(d.question_code)?.label_en : lTypes.get(d.question_code)?.label_it) ?? d.question_code}{d.sp_item_id && <><br /><a href={`/api/file/${d.id}`}><small>{d.name}</small></a></>}</td>
                     <td class={e.cls}>
                       {editable.has(d.id) ? (
                         <form method="post" class="expform">
                           <input type="hidden" name="action" value="legacy_exp" />
                           <input type="hidden" name="file_id" value={d.id} />
-                          <input type="date" name="expiry" value={d.expiry_date ?? ''} aria-label="Scadenza" />
-                          <button class="btn ghost small" type="submit">Salva</button>
+                          <input type="date" name="expiry" value={d.expiry_date ?? ''} aria-label={tr('Scadenza', 'Expiry')} />
+                          <button class="btn ghost small" type="submit">{tr('Salva', 'Save')}</button>
                           <small>{e.text}</small>
                         </form>
                       ) : e.text}
                     </td>
                     <td><small>{d.legacy_note ?? ''}</small></td>
-                    <td>{d.renewal === 'da_verificare' ? <span class="secchip sv-corso">in verifica</span> : d.renewal === 'rifiutato' ? <span class="secchip sv-no">rifiutato</span> : <span class="muted">—</span>}</td>
+                    <td>{d.renewal === 'da_verificare' ? <span class="secchip sv-corso">{tr('in verifica', 'under review')}</span> : d.renewal === 'rifiutato' ? <span class="secchip sv-no">{tr('rifiutato', 'rejected')}</span> : <span class="muted">—</span>}</td>
                   </tr>
                 );
               })}</tbody>
             </table></div>
           )}
-          <h3 class="arch-h">Archivio file</h3>
+          <h3 class="arch-h">{tr('Archivio file', 'File archive')}</h3>
           {legacyArchive.length ? (
             <ul class="plain">{legacyArchive.map((a) => <li><a href={`/api/archivio/${a.id}`}>{a.name}</a> <small class="muted">{a.size ? `${Math.max(1, Math.round(a.size / 1024))} KB` : ''}</small></li>)}</ul>
-          ) : <p class="muted">Nessun file caricato dall’archivio Oracle.</p>}
+          ) : <p class="muted">{tr('Nessun file caricato dall’archivio Oracle.', 'No files uploaded from the Oracle archive.')}</p>}
         </section>
       )}
 
       <section class="panel">
-        <h2>Anagrafica</h2>
+        <h2>{tr('Anagrafica', 'Master data')}</h2>
         <form method="post">
           <input type="hidden" name="action" value="save" />
           <SupplierForm s={formValues} contacts={contacts} types={types} sections={sections} errors={formErrors} disabled={!isAdmin} />
-          {isAdmin && <button class="btn" type="submit">Salva anagrafica</button>}
+          {isAdmin && <button class="btn" type="submit">{tr('Salva anagrafica', 'Save master data')}</button>}
         </form>
       </section>
 
       {isAdmin && (
         <section class="panel danger-zone">
-          <h2>Elimina fornitore</h2>
-          <p>Cancella definitivamente il fornitore e tutto ciò che lo riguarda: anagrafica, e-mail di accesso, risposte, valutazioni delle sezioni, storico, documenti e la sua cartella su SharePoint con tutti gli allegati. L’operazione non si può annullare dal portale: i file restano solo nel cestino del sito SharePoint per il periodo previsto da Microsoft 365.</p>
-          <form method="post" id="delete-form">
+          <h2>{tr('Elimina fornitore', 'Delete supplier')}</h2>
+          <p>{tr('Cancella definitivamente il fornitore e tutto ciò che lo riguarda: anagrafica, e-mail di accesso, risposte, valutazioni delle sezioni, storico, documenti e la sua cartella su SharePoint con tutti gli allegati. L’operazione non si può annullare dal portale: i file restano solo nel cestino del sito SharePoint per il periodo previsto da Microsoft 365.', 'Permanently deletes the supplier and everything about it: master data, access e-mails, answers, section evaluations, history, documents and its SharePoint folder with all attachments. The operation cannot be undone from the portal: the files remain only in the SharePoint site recycle bin for the period set by Microsoft 365.')}</p>
+          <form method="post" id="delete-form" data-confirm={tr('Eliminare definitivamente il fornitore, i suoi dati e la cartella SharePoint? L’operazione non si può annullare.', 'Permanently delete the supplier, its data and its SharePoint folder? The operation cannot be undone.')}>
             <input type="hidden" name="action" value="delete" />
-            <label for="confirm_name">Per confermare scrivi la ragione sociale: <strong>{s.name}</strong></label>
+            <label for="confirm_name">{tr('Per confermare scrivi la ragione sociale:', 'To confirm, type the company name:')} <strong>{s.name}</strong></label>
             <div class="row">
               <input id="confirm_name" name="confirm_name" type="text" autocomplete="off" required />
-              <button class="btn danger" type="submit">Elimina definitivamente</button>
+              <button class="btn danger" type="submit">{tr('Elimina definitivamente', 'Delete permanently')}</button>
             </div>
           </form>
         </section>
@@ -304,17 +307,17 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
 
     <aside>
       <section class="panel">
-        <h3>Accessi</h3>
+        <h3>{tr('Accessi', 'Access')}</h3>
         <ul class="plain">
-          {contactRows.map((c) => <li>{c.email}<br /><small class="muted">{c.last_login ? `Ultimo accesso ${fmtDateTime(c.last_login)}` : 'Mai entrato'}</small></li>)}
+          {contactRows.map((c) => <li>{c.email}<br /><small class="muted">{c.last_login ? `${tr('Ultimo accesso', 'Last sign-in')} ${fmtDateTime(c.last_login)}` : tr('Mai entrato', 'Never signed in')}</small></li>)}
         </ul>
       </section>
       <section class="panel">
-        <h3>Storico</h3>
+        <h3>{tr('Storico', 'History')}</h3>
         <ol class="plain hist">
           {history.map((h) => (
             <li>
-              <span class={`badge st-${h.to_status}`}>{statusLabel(h.to_status)}</span>
+              <span class={`badge st-${h.to_status}`}>{statusLabel(h.to_status, lang)}</span>
               <small class="muted">{fmtDateTime(h.created_at)}, {h.actor}</small>
               {h.note && <p>{h.note}</p>}
             </li>
@@ -326,7 +329,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
 </Admin>
 <script>
   document.getElementById('delete-form')?.addEventListener('submit', (e) => {
-    if (!confirm('Eliminare definitivamente il fornitore, i suoi dati e la cartella SharePoint? L’operazione non si può annullare.')) e.preventDefault();
+    if (!confirm((e.currentTarget as HTMLElement).dataset.confirm || '')) e.preventDefault();
   });
 </script>
 <style>
