@@ -58,7 +58,7 @@ export const GET: APIRoute = async ({ locals }) => {
   const snapOf = async (id: number | null) => (id != null && snaps.has(id) ? snaps.get(id)! : (live ??= await loadLive()));
 
   const lTypes = await legacyTypes();
-  const list: any[][] = [['ID', tr('Ragione sociale', 'Company name'), tr('Tipologia', 'Supplier type'), tr('Lingua', 'Language'), tr('Stato', 'Status'), tr('Codificato', 'Coded'), tr('Codice Oracle', 'Oracle code'), tr('Sezioni', 'Sections'), tr('E-mail di accesso', 'Access e-mails'), tr('Completamento %', 'Completion %'), tr('Creato il', 'Created on'), tr('Invitato il', 'Invited on'), tr('Inviato il', 'Submitted on'), tr('Chiuso il', 'Closed on'), 'NDA', tr('ID vecchia gestione', 'Previous system ID'), tr('Cartella SharePoint', 'SharePoint folder')]];
+  const list: any[][] = [['ID', tr('Ragione sociale', 'Company name'), tr('Tipologia', 'Supplier type'), tr('Lingua', 'Language'), tr('Stato', 'Status'), tr('Codificato', 'Coded'), tr('Codice Oracle', 'Oracle code'), tr('Inattivo', 'Inactive'), tr('Sezioni', 'Sections'), tr('E-mail di accesso', 'Access e-mails'), tr('Completamento %', 'Completion %'), tr('Creato il', 'Created on'), tr('Invitato il', 'Invited on'), tr('Inviato il', 'Submitted on'), tr('Chiuso il', 'Closed on'), 'NDA', tr('ID vecchia gestione', 'Previous system ID'), tr('Cartella SharePoint', 'SharePoint folder')]];
   const ans: any[][] = [[tr('Fornitore', 'Supplier'), tr('Sezione', 'Section'), tr('Codice', 'Code'), tr('Domanda', 'Question'), tr('Risposta', 'Answer'), tr('Allegati', 'Attachments')]];
   const att: any[][] = [[tr('Fornitore', 'Supplier'), tr('Codice domanda', 'Question code'), tr('Documento', 'Document'), 'File', tr('Scadenza', 'Expiry'), tr('Caricato il', 'Uploaded on'), tr('Note gestione precedente', 'Previous system notes'), 'Link SharePoint']];
   const sev: any[][] = [[tr('Fornitore', 'Supplier'), tr('Sezione', 'Section'), tr('Completamento %', 'Completion %'), tr('Esito', 'Result'), tr('Nota', 'Note'), tr('Valutata da', 'Evaluated by'), tr('Valutata il', 'Evaluated on')]];
@@ -68,7 +68,7 @@ export const GET: APIRoute = async ({ locals }) => {
     sev.push([r.name, r.section_code, r.progress, outcomeLabel(r.outcome, lang), r.note ?? '', r.reviewer ?? '', it(r.reviewed_at)]);
 
   for (const s of sup) {
-    list.push([s.id, s.name, s.type_label ?? '', String(s.lang).toUpperCase(), statusLabel(s.status, lang), yn(!!s.coded), s.oracle_code ?? '', s.sections,
+    list.push([s.id, s.name, s.type_label ?? '', String(s.lang).toUpperCase(), statusLabel(s.status, lang), yn(!!s.coded), s.oracle_code ?? '', yn(!!s.inactive), s.sections,
       s.emails ?? '', s.progress, it(s.created_at), it(s.invited_at), it(s.submitted_at), it(s.closed_at),
       s.legacy_ids ? yn(!!s.nda) : '', s.legacy_ids ?? '', s.sp_folder_url ?? '']);
     const files = filesBy.get(s.id) ?? new Map();

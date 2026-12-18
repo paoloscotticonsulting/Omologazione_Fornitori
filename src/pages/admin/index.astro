@@ -15,6 +15,7 @@ const sp = Astro.url.searchParams;
 const fStatus = sp.get('stato') ?? '';
 const fType = sp.get('tipo') ?? '';
 const fCoded = sp.get('cod') ?? '';
+const fExpired = sp.get('scad') ?? '';
 const q = (sp.get('q') ?? '').trim();
 
 const counts = new Map((await all<any>('SELECT status, COUNT(*) n FROM suppliers GROUP BY status')).map((r) => [r.status, r.n]));
@@ -25,13 +26,17 @@ const params: unknown[] = [];
 if (fStatus) { where.push('s.status = ?'); params.push(fStatus); }
 if (fType) { where.push('s.type_id = ?'); params.push(Number(fType)); }
 if (fCoded) { where.push('s.coded = ?'); params.push(fCoded === '1' ? 1 : 0); }
+// documenti scaduti: solo fornitori attivi (per gli inattivi i controlli delle scadenze sono sospesi)
+const EXPIRED = `s.inactive = 0 AND EXISTS (SELECT 1 FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now'))`;
+if (fExpired === '1') where.push(EXPIRED);
+if (fExpired === '0') where.push(`NOT (${EXPIRED})`);
 if (q) {
   where.push(`(s.name LIKE ? OR s.oracle_code LIKE ? OR EXISTS (SELECT 1 FROM supplier_contacts c WHERE c.supplier_id = s.id AND c.email LIKE ?))`);
   params.push(`%${q}%`, `%${q}%`, `%${q}%`);
 }
 const rows = await all<any>(
   `SELECT s.*, t.label AS type_label,
-     (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now')) AS expired_docs
+     CASE WHEN s.inactive = 1 THEN 0 ELSE (SELECT COUNT(*) FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now')) END AS expired_docs
    FROM suppliers s LEFT JOIN supplier_types t ON t.id = s.type_id
    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY s.updated_at DESC LIMIT 2000`, ...params);
 const total = [...counts.values()].reduce((a, b) => a + b, 0);
@@ -82,6 +87,11 @@ const link = (stato: string) => {
       <option value="1" selected={fCoded === '1'}>{tr('Codificati', 'Coded')}</option>
       <option value="0" selected={fCoded === '0'}>{tr('Non codificati', 'Not coded')}</option>
     </select>
+    <select name="scad" aria-label={tr('Documenti scaduti', 'Expired documents')}>
+      <option value="">{tr('Documenti scaduti: tutti', 'Expired documents: all')}</option>
+      <option value="1" selected={fExpired === '1'}>{tr('Documenti scaduti: sì', 'Expired documents: yes')}</option>
+      <option value="0" selected={fExpired === '0'}>{tr('Documenti scaduti: no', 'Expired documents: no')}</option>
+    </select>
     <button class="btn ghost" type="submit">{tr('Filtra', 'Filter')}</button>
   </form>
 
@@ -98,7 +108,7 @@ const link = (stato: string) => {
         <tbody>
           {rows.map((r) => (
             <tr class="rowlink" data-href={`/admin/fornitori/${r.id}`}>
-              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? tr('1 documento scaduto', '1 expired document') : tr(`${r.expired_docs} documenti scaduti`, `${r.expired_docs} expired documents`)}</a>}</td>
+              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.inactive ? <span class="inactflag">{tr('Inattivo', 'Inactive')}</span> : null}{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? tr('1 documento scaduto', '1 expired document') : tr(`${r.expired_docs} documenti scaduti`, `${r.expired_docs} expired documents`)}</a>}</td>
               <td>{r.type_label ?? '—'}</td>
               <td>{r.lang.toUpperCase()}</td>
               <td><span class={`badge st-${r.status}`}>{statusLabel(r.status, lang)}</span></td>
@@ -136,5 +146,6 @@ const link = (stato: string) => {
   .empty { color: var(--muted); padding: 2rem 0; }
   .nowrap { flex-wrap: nowrap; }
   .expflag { display: block; width: fit-content; margin-top: .3rem; font-size: .76rem; color: var(--bad); border: 1px solid var(--bad); border-radius: 999px; padding: .02rem .5rem; text-decoration: none; white-space: nowrap; }
+  .inactflag { display: block; width: fit-content; margin-top: .3rem; font-size: .76rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: .02rem .5rem; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: .4rem; margin: -.4rem 0 1rem; font-size: .85rem; color: var(--muted); align-items: center; }
 </style>

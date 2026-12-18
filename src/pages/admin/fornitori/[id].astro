@@ -91,6 +91,15 @@ if (Astro.request.method === 'POST') {
         id, s.status, s.status, `Scadenza ${(await legacyTypes()).get(doc.question_code)?.label_it ?? doc.question_code} (gestione precedente): ${it(doc.expiry_date)} → ${it(val)}`, auth.email);
     }
     return back('exp');
+  } else if (action === 'inactive') {
+    if (!isAdmin) return Astro.redirect('/admin?err=perm');
+    const v = fd.get('inactive') === '1' ? 1 : 0;
+    if (v !== (s.inactive ? 1 : 0)) {
+      await run('UPDATE suppliers SET inactive = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', v, id);
+      await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
+        id, s.status, s.status, v ? 'Fornitore inattivo: controlli delle scadenze sospesi' : 'Fornitore riattivato: controlli delle scadenze ripresi', auth.email);
+    }
+    return back('inattivo');
   } else if (action === 'nda') {
     if (!isAdmin) return Astro.redirect('/admin?err=perm');
     const v = fd.get('nda') === '1' ? 1 : 0;
@@ -135,6 +144,7 @@ const okMsg: Record<string, string> = {
   salvato: tr('Anagrafica salvata.', 'Master data saved.'), invito: tr('Invito inviato.', 'Invitation sent.'), stato: tr('Stato aggiornato.', 'Status updated.'), cartella: tr('Cartella SharePoint creata.', 'SharePoint folder created.'),
   stato_nomail: tr('Stato aggiornato, ma l’e-mail al fornitore non è partita.', 'Status updated, but the e-mail to the supplier was not sent.'),
   nda: tr('Flag NDA salvato.', 'NDA flag saved.'),
+  inattivo: s.inactive ? tr('Fornitore inattivo: non riceverà più avvisi di scadenza e i suoi documenti non compaiono tra quelli da rinnovare.', 'Supplier inactive: it will no longer receive expiry reminders and its documents are no longer listed for renewal.') : tr('Fornitore di nuovo attivo: i controlli delle scadenze riprendono dal prossimo controllo giornaliero.', 'Supplier active again: expiry checks resume from the next daily check.'),
   exp: tr('Scadenza aggiornata.', 'Expiry date updated.'),
   exp_err: tr('Data non valida.', 'Invalid date.'),
 };
@@ -171,6 +181,11 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
         <span class={`badge st-${s.status}`}>{statusLabel(s.status, lang)}</span>
         <span class="muted">{s.coded ? tr(`Codificato, codice Oracle ${s.oracle_code}`, `Coded, Oracle code ${s.oracle_code}`) : tr('Non codificato', 'Not coded')}</span>
       </div>
+      <form method="post" class="row ndaform inactform">
+        <input type="hidden" name="action" value="inactive" />
+        <label class="check"><input type="checkbox" name="inactive" value="1" checked={!!s.inactive} disabled={!isAdmin} /> {tr('Fornitore inattivo', 'Inactive supplier')} <small class="muted">{tr('(nessun controllo delle scadenze e nessun avviso)', '(no expiry checks and no reminders)')}</small></label>
+        {isAdmin && <button class="btn ghost small" type="submit">{tr('Salva', 'Save')}</button>}
+      </form>
     </div>
     <div class="prog">
       <small class="muted">{tr('Domande obbligatorie completate', 'Mandatory questions completed')}</small>
@@ -335,6 +350,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
 <style>
   .head { margin-bottom: 1.4rem; }
   .ndaform { margin: .4rem 0 1rem; }
+  .inactform { margin: .7rem 0 0; }
   .ndaform .check { display: flex; gap: .45rem; align-items: center; margin: 0; }
   .ndaform .check input { width: auto; }
   .arch-h { margin-top: 1.4rem; font-size: 1rem; }

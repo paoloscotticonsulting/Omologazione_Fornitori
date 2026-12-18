@@ -71,7 +71,7 @@ const expRaw = await all<any>(
      (SELECT GROUP_CONCAT(stage, ',') FROM file_reminders r WHERE r.file_id = f.id) AS stages,
      (SELECT n.review_status FROM files n WHERE n.replaces_id = f.id AND n.deleted = 0 ORDER BY n.id DESC LIMIT 1) AS renewal
    FROM files f JOIN suppliers s ON s.id = f.supplier_id
-   WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND f.expiry_date <= date(?, '+90 days') ${supplierFilter ? 'AND f.supplier_id = ?' : ''}
+   WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND f.expiry_date <= date(?, '+90 days') AND s.inactive = 0 ${supplierFilter ? 'AND f.supplier_id = ?' : ''}
    ORDER BY f.expiry_date`, today, ...(supplierFilter ? [supplierFilter] : []));
 const expiring: any[] = [];
 for (const e of expRaw) {

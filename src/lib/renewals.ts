@@ -56,7 +56,7 @@ export async function runRenewalReminders(origin: string) {
   const rows = await all<any>(
     `SELECT f.id, f.supplier_id, f.question_code, f.name, f.sp_item_id, f.expiry_date, s.name AS supplier, s.lang, s.snapshot_id
      FROM files f JOIN suppliers s ON s.id = f.supplier_id
-     WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare' AND ${await legacyMailFilter()}
+     WHERE ${CURRENT_FILE} AND f.expiry_date IS NOT NULL AND s.status <> 'da_invitare' AND s.inactive = 0 AND ${await legacyMailFilter()}
        AND f.expiry_date <= date(?, '+60 days') AND NOT ${HAS_RENEWAL}`, today);
 
   type Line = DocLine & { section: string; docIt: string; docEn: string };

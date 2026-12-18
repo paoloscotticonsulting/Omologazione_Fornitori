@@ -25,7 +25,7 @@ const bySection = await all<any>(
   `SELECT value code, COUNT(*) n FROM suppliers, json_each('["' || REPLACE(sections, ',', '","') || '"]') WHERE sections <> '' GROUP BY value`);
 const expiring = await all<any>(
   `SELECT f.id, f.name, f.expiry_date, f.question_code, s.id sid, s.name sname FROM files f JOIN suppliers s ON s.id = f.supplier_id
-   WHERE f.deleted = 0 AND f.superseded = 0 AND (f.review_status IS NULL OR f.review_status = 'confermato') AND f.expiry_date IS NOT NULL AND f.expiry_date <= date('now','+90 days') ORDER BY f.expiry_date LIMIT 200`);
+   WHERE f.deleted = 0 AND f.superseded = 0 AND (f.review_status IS NULL OR f.review_status = 'confermato') AND f.expiry_date IS NOT NULL AND s.inactive = 0 AND f.expiry_date <= date('now','+90 days') ORDER BY f.expiry_date LIMIT 200`);
 const today = new Date().toISOString().slice(0, 10);
 const secEval = await all<any>(
   `SELECT sec.code, sec.label_it, sec.label_en,
