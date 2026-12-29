@@ -2,17 +2,18 @@
 """
 Carica su SharePoint (tramite il portale) i file della vecchia gestione estratti da Oracle (XXC_DOC_X_FORNITORE_OF).
 
-Struttura attesa della cartella, una sottocartella per fornitore chiamata con ID_FORNITORE_OF:
+Nomi dei file nella cartella: ID_FORNITORE_OF + "@" + nome originale (il nome caricato è quello dopo la prima @):
     archivio/
-      124/ALSCO.zip
-      124/ALSCO 2.zip
-      1365/A2A.pdf
+      124@ALSCO.zip
+      124@ALSCO 2.zip
+      1365@A2A.pdf
+In alternativa, una sottocartella per fornitore chiamata con ID_FORNITORE_OF (archivio/124/ALSCO.zip).
 Ogni file finisce nella cartella SharePoint del fornitore, sottocartella "Gestione precedente", ed è visibile
 nel portale (scheda fornitore e pagina Documenti del fornitore).
 
 Requisiti: Python 3.8+ (nessuna libreria aggiuntiva); nel Worker il secret IMPORT_TOKEN (almeno 24 caratteri).
 Uso:
-    python carica_archivio.py --url https://omologazione-fornitori.paolo-scotti.workers.dev --token XXXX --dir C:\\archivio
+    python carica_archivio.py --url https://chromavis-suppliers.com --token XXXX --dir C:\\archivio
     opzioni: --prova (elenca soltanto, non carica)
 Risultato: carica_archivio_esito.csv nella cartella corrente. Si può rilanciare: i file già caricati vengono saltati.
 """
@@ -33,23 +34,29 @@ MAX_MB = 95   # limite di Cloudflare per una richiesta: 100 MB
 def call(method, url, token, data=None, mime=None, timeout=600):
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header('Authorization', f'Bearer {token}')
+    # Cloudflare blocca lo User-Agent predefinito di Python (errore 1010)
+    req.add_header('User-Agent', 'Chromavis-carica-archivio/1.0')
+    req.add_header('Accept', 'application/json')
     if mime:
         req.add_header('Content-Type', mime)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read().decode('utf-8') or '{}')
     except urllib.error.HTTPError as e:
+        body = e.read().decode('utf-8', 'replace')
         try:
-            return e.code, json.loads(e.read().decode('utf-8') or '{}')
+            return e.code, json.loads(body or '{}')
         except ValueError:
-            return e.code, {'error': e.reason}
+            import re
+            title = re.search(r'<title>(.*?)</title>', body, re.S | re.I)
+            return e.code, {'error': f"{e.reason}: {(title.group(1).strip() if title else body[:200]).strip()}"}
 
 
 def main():
     ap = argparse.ArgumentParser(description='Caricamento archivio vecchia gestione nel portale')
     ap.add_argument('--url', required=True, help='indirizzo del portale')
     ap.add_argument('--token', required=True, help='valore del secret IMPORT_TOKEN')
-    ap.add_argument('--dir', required=True, help='cartella con le sottocartelle per ID_FORNITORE_OF')
+    ap.add_argument('--dir', required=True, help='cartella con i file ID_FORNITORE_OF@nome_file')
     ap.add_argument('--prova', action='store_true', help='non carica, elenca soltanto')
     a = ap.parse_args()
     api = a.url.rstrip('/') + '/api/import/archivio'
@@ -63,7 +70,13 @@ def main():
     jobs = []
     for sub in sorted(os.listdir(a.dir), key=lambda x: (not x.isdigit(), int(x) if x.isdigit() else 0, x)):
         path = os.path.join(a.dir, sub)
-        if not os.path.isdir(path):
+        if os.path.isfile(path):
+            # file "ID@nome originale"
+            lid, sep, name = sub.partition('@')
+            if sep and lid.strip().isdigit() and name:
+                jobs.append((int(lid), name, path))
+            elif sub.lower() != 'carica_archivio_esito.csv':
+                print(f'  salto il file "{sub}": il nome deve essere ID_FORNITORE_OF@nome_file')
             continue
         if not sub.isdigit():
             print(f'  salto la cartella "{sub}": il nome deve essere l\'ID_FORNITORE_OF')
@@ -75,6 +88,7 @@ def main():
     print(f'{len(jobs)} file da elaborare')
 
     rows, counts = [], {}
+    jobs.sort(key=lambda j: (j[0], j[1]))
     for i, (lid, name, fp) in enumerate(jobs, 1):
         size = os.path.getsize(fp)
         mime = mimetypes.guess_type(name)[0] or 'application/octet-stream'
