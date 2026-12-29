@@ -95,7 +95,8 @@ if (Astro.request.method === 'POST') {
     if (!isAdmin) return Astro.redirect('/admin?err=perm');
     const v = fd.get('inactive') === '1' ? 1 : 0;
     if (v !== (s.inactive ? 1 : 0)) {
-      await run('UPDATE suppliers SET inactive = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', v, id);
+      await run('UPDATE suppliers SET inactive = ?, inactive_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        v, v ? `Impostato manualmente da ${auth.email} il ${new Date().toISOString().slice(0, 10).split('-').reverse().join('/')}` : null, id);
       await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`,
         id, s.status, s.status, v ? 'Fornitore inattivo: controlli delle scadenze sospesi' : 'Fornitore riattivato: controlli delle scadenze ripresi', auth.email);
     }
@@ -186,6 +187,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
         <label class="check"><input type="checkbox" name="inactive" value="1" checked={!!s.inactive} disabled={!isAdmin} /> {tr('Fornitore inattivo', 'Inactive supplier')} <small class="muted">{tr('(nessun controllo delle scadenze e nessun avviso)', '(no expiry checks and no reminders)')}</small></label>
         {isAdmin && <button class="btn ghost small" type="submit">{tr('Salva', 'Save')}</button>}
       </form>
+      {s.inactive && s.inactive_note ? <p class="muted inactnote">{tr('Motivo:', 'Reason:')} {s.inactive_note}</p> : null}
     </div>
     <div class="prog">
       <small class="muted">{tr('Domande obbligatorie completate', 'Mandatory questions completed')}</small>
@@ -351,6 +353,7 @@ const actions = (Object.entries(ACTIONS) as [Action, (typeof ACTIONS)[Action]][]
   .head { margin-bottom: 1.4rem; }
   .ndaform { margin: .4rem 0 1rem; }
   .inactform { margin: .7rem 0 0; }
+  .inactnote { margin: .3rem 0 0; font-size: .85rem; max-width: 60ch; }
   .ndaform .check { display: flex; gap: .45rem; align-items: center; margin: 0; }
   .ndaform .check input { width: auto; }
   .arch-h { margin-top: 1.4rem; font-size: 1rem; }

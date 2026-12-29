@@ -16,6 +16,7 @@ const fStatus = sp.get('stato') ?? '';
 const fType = sp.get('tipo') ?? '';
 const fCoded = sp.get('cod') ?? '';
 const fExpired = sp.get('scad') ?? '';
+const fActive = sp.get('att') ?? '';
 const q = (sp.get('q') ?? '').trim();
 
 const counts = new Map((await all<any>('SELECT status, COUNT(*) n FROM suppliers GROUP BY status')).map((r) => [r.status, r.n]));
@@ -28,6 +29,8 @@ if (fType) { where.push('s.type_id = ?'); params.push(Number(fType)); }
 if (fCoded) { where.push('s.coded = ?'); params.push(fCoded === '1' ? 1 : 0); }
 // documenti scaduti: solo fornitori attivi (per gli inattivi i controlli delle scadenze sono sospesi)
 const EXPIRED = `s.inactive = 0 AND EXISTS (SELECT 1 FROM files f WHERE f.supplier_id = s.id AND ${CURRENT_FILE} AND f.expiry_date < date('now'))`;
+if (fActive === '1') where.push('s.inactive = 0');
+if (fActive === '0') where.push('s.inactive = 1');
 if (fExpired === '1') where.push(EXPIRED);
 if (fExpired === '0') where.push(`NOT (${EXPIRED})`);
 if (q) {
@@ -87,6 +90,11 @@ const link = (stato: string) => {
       <option value="1" selected={fCoded === '1'}>{tr('Codificati', 'Coded')}</option>
       <option value="0" selected={fCoded === '0'}>{tr('Non codificati', 'Not coded')}</option>
     </select>
+    <select name="att" aria-label={tr('Attivi o inattivi', 'Active or inactive')}>
+      <option value="">{tr('Attivi e inattivi', 'Active and inactive')}</option>
+      <option value="1" selected={fActive === '1'}>{tr('Attivi', 'Active')}</option>
+      <option value="0" selected={fActive === '0'}>{tr('Inattivi', 'Inactive')}</option>
+    </select>
     <select name="scad" aria-label={tr('Documenti scaduti', 'Expired documents')}>
       <option value="">{tr('Documenti scaduti: tutti', 'Expired documents: all')}</option>
       <option value="1" selected={fExpired === '1'}>{tr('Documenti scaduti: sì', 'Expired documents: yes')}</option>
@@ -108,7 +116,7 @@ const link = (stato: string) => {
         <tbody>
           {rows.map((r) => (
             <tr class="rowlink" data-href={`/admin/fornitori/${r.id}`}>
-              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.inactive ? <span class="inactflag">{tr('Inattivo', 'Inactive')}</span> : null}{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? tr('1 documento scaduto', '1 expired document') : tr(`${r.expired_docs} documenti scaduti`, `${r.expired_docs} expired documents`)}</a>}</td>
+              <td><a href={`/admin/fornitori/${r.id}`}>{r.name}</a>{r.inactive ? <span class="inactflag" title={r.inactive_note ?? ''}>{tr('Inattivo', 'Inactive')}</span> : null}{r.expired_docs > 0 && <a class="expflag" href={`/admin/documenti?fornitore=${r.id}`}>{r.expired_docs === 1 ? tr('1 documento scaduto', '1 expired document') : tr(`${r.expired_docs} documenti scaduti`, `${r.expired_docs} expired documents`)}</a>}</td>
               <td>{r.type_label ?? '—'}</td>
               <td>{r.lang.toUpperCase()}</td>
               <td><span class={`badge st-${r.status}`}>{statusLabel(r.status, lang)}</span></td>

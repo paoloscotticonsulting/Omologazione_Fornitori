@@ -1,0 +1,145 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { adminOrNull, fmtDate } from '../../lib/admin';
+import { all, run } from '../../lib/db';
+import { bi } from '../../lib/i18n';
+import { readFirstSheet, parseCellDate } from '../../lib/xlsxRead';
+import { cfg } from '../../lib/config';
+const lang = Astro.locals.lang;
+const tr = bi(lang);
+
+const auth = adminOrNull(Astro);
+if (!auth) return Astro.redirect('/admin?err=perm');
+
+type Hit = { id: number; name: string; code: string; created: string | null; invoice: string | null; order: string | null; payment: string | null; note: string };
+let error = '';
+let fileName = '';
+let toDo: Hit[] = [];
+let recent: Hit[] = [];
+let already: Hit[] = [];
+let fileCodes = 0;
+let done = Number(Astro.url.searchParams.get('fatti') ?? '') || 0;
+const isDone = Astro.url.searchParams.has('fatti');
+
+const today = new Date().toISOString().slice(0, 10);
+const d = new Date(); d.setUTCFullYear(d.getUTCFullYear() - 2);
+const twoYearsAgo = d.toISOString().slice(0, 10);
+const it = (s: string | null) => (s ? fmtDate(s) : 'mai');
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = String(fd.get('action') ?? '');
+  if (action === 'confirm') {
+    // inattiva i fornitori spuntati nell'anteprima, con il motivo calcolato dal file
+    const ids = fd.getAll('ids').map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    let n = 0;
+    for (const id of ids) {
+      const note = String(fd.get(`note_${id}`) ?? '').slice(0, 500) || 'Inattivato da file Oracle';
+      const s = (await all<any>('SELECT id, status, inactive FROM suppliers WHERE id = ?', id))[0];
+      if (!s || s.inactive) continue;
+      await run('UPDATE suppliers SET inactive = 1, inactive_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?', note, id);
+      await run(`INSERT INTO status_history (supplier_id, from_status, to_status, note, actor) VALUES (?,?,?,?,?)`, id, s.status, s.status, note, auth.email);
+      n++;
+    }
+    return Astro.redirect(`/admin/inattivazione?fatti=${n}`);
+  }
+  // anteprima
+  const file = fd.get('file');
+  if (!(file instanceof File) || !file.size) error = tr('Seleziona il file Excel da caricare.', 'Select the Excel file to upload.');
+  else if (!/\.xlsx$/i.test(file.name)) error = tr('Il file deve essere in formato Excel (.xlsx).', 'The file must be an Excel file (.xlsx).');
+  else if (file.size > cfg().maxUploadMb * 1024 * 1024) error = tr(`Il file supera ${cfg().maxUploadMb} MB.`, `The file exceeds ${cfg().maxUploadMb} MB.`);
+  else {
+    fileName = file.name;
+    let rows: string[][] = [];
+    try { rows = readFirstSheet(new Uint8Array(await file.arrayBuffer())); }
+    catch (e) { console.error('lettura excel', e); error = tr('Il file non è leggibile come Excel (.xlsx).', 'The file cannot be read as an Excel file (.xlsx).'); }
+    if (!error) {
+      const hi = rows.findIndex((r) => r.some((c) => c.toUpperCase() === 'CODICE_FORNITORE'));
+      if (hi < 0) error = tr('Nel file manca la colonna CODICE_FORNITORE.', 'The CODICE_FORNITORE column is missing from the file.');
+      else {
+        const head = rows[hi].map((c) => c.toUpperCase());
+        const ix = (n: string) => head.indexOf(n);
+        const [cCode, cCreated, cInv, cOrd, cPay] = ['CODICE_FORNITORE', 'DATA_CREAZIONE', 'ULTIMA_FATTURA', 'ULTIMO_ORDINE', 'ULTIMO_PAGAMENTO'].map(ix);
+        const byCode = new Map<string, string[]>();
+        for (const r of rows.slice(hi + 1)) {
+          const code = (r[cCode] ?? '').replace(/\.0+$/, '').trim();
+          if (code) byCode.set(code, r);
+        }
+        fileCodes = byCode.size;
+        const sups = await all<any>(`SELECT id, name, oracle_code, inactive FROM suppliers WHERE oracle_code IS NOT NULL AND TRIM(oracle_code) <> '' ORDER BY name`);
+        const cell = (r: string[], c: number) => (c >= 0 ? parseCellDate(r[c] ?? '') : null);
+        for (const s of sups) {
+          const r = byCode.get(String(s.oracle_code).trim());
+          if (!r) continue;
+          const h: Hit = { id: s.id, name: s.name, code: String(s.oracle_code).trim(), created: cell(r, cCreated), invoice: cell(r, cInv), order: cell(r, cOrd), payment: cell(r, cPay), note: '' };
+          h.note = `Inattivato da file Oracle del ${fmtDate(today)}: nessun ordine, fattura o pagamento negli ultimi due anni (ultimo ordine: ${it(h.order)}, ultima fattura: ${it(h.invoice)}, ultimo pagamento: ${it(h.payment)})`;
+          if (s.inactive) already.push(h);
+          else if (h.created && h.created > twoYearsAgo) recent.push(h); // creato da meno di due anni: è nuovo, non inattivo
+          else toDo.push(h);
+        }
+      }
+    }
+  }
+}
+const dates = (h: Hit) => `${it(h.order)} · ${it(h.invoice)} · ${it(h.payment)}`.replace(/mai/g, tr('mai', 'never'));
+---
+<Admin title={tr('Fornitori da inattivare', 'Suppliers to deactivate')}>
+  <h1>{tr('Fornitori da inattivare', 'Suppliers to deactivate')}</h1>
+  <p>{tr('Carica l’estrazione Oracle dei fornitori senza ordini, fatture e pagamenti negli ultimi due anni. Il portale cerca i fornitori con lo stesso codice Oracle e ti mostra l’elenco: confermando, vengono impostati come inattivi (niente controlli delle scadenze e niente avvisi) e il motivo viene salvato nella scheda e nello storico.', 'Upload the Oracle extraction of suppliers with no orders, invoices or payments in the last two years. The portal looks for suppliers with the same Oracle code and shows you the list: when you confirm, they are set as inactive (no expiry checks and no reminders) and the reason is saved in the supplier record and in the history.')}</p>
+  <p class="hint">{tr('Il file deve contenere la colonna CODICE_FORNITORE; se ci sono anche DATA_CREAZIONE, ULTIMO_ORDINE, ULTIMA_FATTURA e ULTIMO_PAGAMENTO vengono usate per il motivo. I fornitori creati in Oracle da meno di due anni non vengono inattivati.', 'The file must contain the CODICE_FORNITORE column; DATA_CREAZIONE, ULTIMO_ORDINE, ULTIMA_FATTURA and ULTIMO_PAGAMENTO, if present, are used for the reason. Suppliers created in Oracle less than two years ago are not deactivated.')}</p>
+
+  {isDone && <p class="notice ok" role="status">{done === 1 ? tr('1 fornitore impostato come inattivo.', '1 supplier set as inactive.') : tr(`${done} fornitori impostati come inattivi.`, `${done} suppliers set as inactive.`)} <a href="/admin?att=0">{tr('Vedi i fornitori inattivi', 'See inactive suppliers')}</a></p>}
+  {error && <p class="notice bad" role="alert">{error}</p>}
+
+  <form method="post" enctype="multipart/form-data" class="panel upl">
+    <input type="hidden" name="action" value="preview" />
+    <label for="file">{tr('File Excel (.xlsx)', 'Excel file (.xlsx)')}</label>
+    <div class="row">
+      <input id="file" name="file" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required />
+      <button class="btn" type="submit">{tr('Carica e controlla', 'Upload and check')}</button>
+    </div>
+  </form>
+
+  {fileName && !error && (
+    <section>
+      <p><strong>{fileName}</strong>: {tr(`${fileCodes} codici nel file, ${toDo.length + recent.length + already.length} presenti nel portale.`, `${fileCodes} codes in the file, ${toDo.length + recent.length + already.length} found in the portal.`)}</p>
+
+      <h2>{tr(`Da inattivare (${toDo.length})`, `To be deactivated (${toDo.length})`)}</h2>
+      {toDo.length === 0 ? <p class="muted">{tr('Nessun fornitore da inattivare.', 'No supplier to deactivate.')}</p> : (
+        <form method="post">
+          <input type="hidden" name="action" value="confirm" />
+          <p class="hint">{tr('Togli la spunta ai fornitori che vuoi lasciare attivi.', 'Untick the suppliers you want to keep active.')}</p>
+          <div class="scroll-x"><table class="data">
+            <thead><tr><th></th><th>{tr('Fornitore', 'Supplier')}</th><th>{tr('Codice Oracle', 'Oracle code')}</th><th>{tr('Creato in Oracle', 'Created in Oracle')}</th><th>{tr('Ultimo ordine · fattura · pagamento', 'Last order · invoice · payment')}</th></tr></thead>
+            <tbody>{toDo.map((h) => (
+              <tr>
+                <td><input type="checkbox" name="ids" value={h.id} checked aria-label={h.name} /><input type="hidden" name={`note_${h.id}`} value={h.note} /></td>
+                <td><a href={`/admin/fornitori/${h.id}`}>{h.name}</a></td><td>{h.code}</td><td>{fmtDate(h.created) || '—'}</td><td>{dates(h)}</td>
+              </tr>))}
+            </tbody>
+          </table></div>
+          <p><button class="btn" type="submit">{tr('Conferma inattivazione', 'Confirm deactivation')}</button></p>
+        </form>
+      )}
+
+      {recent.length > 0 && <>
+        <h2>{tr(`Esclusi perché creati da meno di due anni (${recent.length})`, `Excluded because created less than two years ago (${recent.length})`)}</h2>
+        <p class="hint">{tr('Non hanno movimenti perché sono fornitori nuovi: restano attivi.', 'They have no transactions because they are new suppliers: they stay active.')}</p>
+        <div class="scroll-x"><table class="data">
+          <thead><tr><th>{tr('Fornitore', 'Supplier')}</th><th>{tr('Codice Oracle', 'Oracle code')}</th><th>{tr('Creato in Oracle', 'Created in Oracle')}</th></tr></thead>
+          <tbody>{recent.map((h) => <tr><td><a href={`/admin/fornitori/${h.id}`}>{h.name}</a></td><td>{h.code}</td><td>{fmtDate(h.created)}</td></tr>)}</tbody>
+        </table></div>
+      </>}
+
+      {already.length > 0 && <>
+        <h2>{tr(`Già inattivi (${already.length})`, `Already inactive (${already.length})`)}</h2>
+        <p class="muted">{already.map((h) => h.name).join(', ')}</p>
+      </>}
+    </section>
+  )}
+</Admin>
+<style>
+  .upl { margin: 1.2rem 0 1.6rem; }
+  .upl input[type='file'] { flex: 1 1 320px; width: auto; }
+  h2 { margin-top: 1.8rem; }
+</style>
